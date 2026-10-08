@@ -2,6 +2,7 @@ import puppeteer from "@cloudflare/puppeteer"
 import { regexMerge } from "./support"
 import throttle from "./throttle.browser.js"
 import { prepare, record } from "./video"
+import { cue, youtube } from "./youtube"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
 const BROWSER_IDLE_LIMIT = 10 * 60 * 1000
@@ -32,6 +33,7 @@ const OPTIONS = {
   quality: /^([1-9][0-9]?|100)$/,
   scroll: /^([\w-]+(?:;[\w-]+){0,19})$/,
   theme: /^(light|dark)$/,
+  start: /^((?=\d)(?:\d+h)?(?:\d+m)?(?:\d+s)?)$/,
 }
 const STORAGE_TTL = 7 * 24 * 60 * 60
 // Link previews, and warm-og getting them ready, which are what screenshots are made for. Anything else, mostly scrapers
@@ -102,6 +104,7 @@ async function connectTo(env) {
 
   return await puppeteer.connect({ transport })
 }
+const YOUTUBE_ATTEMPTS = 3
 
 const browserFor = (env) => env.BROWSER.get(env.BROWSER.idFromName("browser"))
 
@@ -158,6 +161,7 @@ function cacheKey({
   query,
   resolution,
   scroll,
+  start,
   theme,
   width,
   height,
@@ -177,6 +181,7 @@ function cacheKey({
     theme ? `-${theme}` : "",
     motion ? `-${motion}-motion` : "",
     contrast ? `-${contrast}-contrast` : "",
+    start ? `-from-${start}` : "",
     scroll ? `-to-${scroll}` : "",
     effect ? `-${effect}` : "",
     outputSize({ resolution, scale, uhd }),
@@ -337,13 +342,19 @@ export class Browser {
     const zoom = Math.max(output.width / width, output.height / height)
     const shrink = Math.min(zoom, 1)
 
-    // Other sites are reached by naming them first when listed in EXTERNAL_DOMAINS
+    // YouTube videos are reached through /youtube/<id>, and other sites by naming them first when listed in EXTERNAL_DOMAINS
     const [, host, rest = "/"] = path.match(/^\/([^/]*)(\/.*)?$/)
     const domains = (this.env.EXTERNAL_DOMAINS ?? "")
       .split(",")
       .map((domain) => domain.trim())
       .filter((domain) => domain)
-    const external = domains.includes(host)
+    const video = host === "youtube" ? youtube(rest, settings.start) : null
+    const external = host === "youtube" || domains.includes(host)
+
+    // Only a YouTube video has somewhere to start from
+    if ((host === "youtube" || settings.start) && !video) {
+      return new Response(null, { status: 404 })
+    }
 
     const params = [
       ...(settings.query ? settings.query.replace(/^\?/, "").split("&") : []),
@@ -354,7 +365,9 @@ export class Browser {
 
     let url = [base, path === "/home" ? "/" : path, query].filter((x) => x).join("")
 
-    if (external) {
+    if (video) {
+      url = video.url
+    } else if (external) {
       url = `https://${host}${rest}${query ?? ""}`
     }
 
@@ -369,7 +382,25 @@ export class Browser {
     let screenshot
 
     try {
-      const options = { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, theme, width, zoom }
+      const options = {
+        contrast,
+        duration,
+        effect,
+        external,
+        format,
+        fps,
+        height,
+        media,
+        motion,
+        output,
+        quality,
+        scroll,
+        shrink,
+        theme,
+        video,
+        width,
+        zoom,
+      }
 
       // Recordings take minutes and work the browser hard enough that several at once crash it, so they take turns
       const render = () => this.limit(() => this.attempt(url, options))
@@ -469,25 +500,28 @@ export class Browser {
     }
   }
 
-  // Tries once more in a new browser when the browser dies, which takes everything in it down too
+  // Retries a refused YouTube video, and once in a new browser when the browser dies, which takes everything in it down too
   async attempt(url, options) {
-    await this.connect()
+    let relaunched = false
 
-    try {
-      return await this.render(url, options)
-    } catch (e) {
-      if (this.browser.connected) {
-        throw e
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.connect()
+
+        return await this.render(url, options)
+      } catch (e) {
+        if (!this.browser.connected && !relaunched) {
+          relaunched = true
+        } else if (!e.retry || attempt === YOUTUBE_ATTEMPTS) {
+          throw e
+        }
       }
-
-      await this.connect()
-
-      return await this.render(url, options)
     }
   }
 
-  // Each attempt gets a fresh context, so nothing from a failed one carries over
-  async render(url, { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, theme, width, zoom }) {
+  // Each attempt gets a fresh context, so nothing from a refused one carries over
+  async render(url, options) {
+    const { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, theme, video, width, zoom } = options
     const context = await this.browser.createBrowserContext()
 
     try {
@@ -529,7 +563,12 @@ export class Browser {
 
       await (VIDEO_FORMATS.includes(format) ? prepare(page) : page.evaluateOnNewDocument(throttle))
 
-      const response = await page.goto(url, { waitUntil: "load" })
+      // YouTube's player never lets the network go idle, so there's no waiting for the whole page
+      const response = await page.goto(url, { waitUntil: video ? "domcontentloaded" : "load" })
+
+      if (!response.ok() && video) {
+        throw Object.assign(new Error(`YouTube: ${response.status()}`), { retry: true })
+      }
 
       if (!response.ok()) {
         return new Response(null, { status: response.status() })
@@ -537,21 +576,25 @@ export class Browser {
 
       // Wait for requests to finish rather than for Chrome to call the page idle, which a busy page like one drawing
       // WebGL without a GPU never reaches, and capture anyway if a page keeps polling, e.g. a Turnstile widget
-      await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
-
-      // A map or globe keeps drawing after its requests finish, and loads more tiles as it does, so stills wait for it to
-      // stop asking for frames and then for those requests. One that never stops, like a spinning globe, is caught anyway
-      if (!VIDEO_FORMATS.includes(format)) {
-        await page
-          .waitForFunction(`performance.now() - (window.screenshotFrameRequested ?? -Infinity) > ${FRAMES_IDLE_TIME}`, {
-            polling: 100,
-            timeout: FRAMES_IDLE_TIMEOUT,
-          })
-          .catch(timedOut)
+      if (video) {
+        await cue(page, video.start)
+      } else {
         await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
-      }
 
-      await page.evaluate("document.fonts.ready")
+        // A map or globe keeps drawing after its requests finish, and loads more tiles as it does, so stills wait for it to
+        // stop asking for frames and then for those requests. One that never stops, like a spinning globe, is caught anyway
+        if (!VIDEO_FORMATS.includes(format)) {
+          await page
+            .waitForFunction(`performance.now() - (window.screenshotFrameRequested ?? -Infinity) > ${FRAMES_IDLE_TIME}`, {
+              polling: 100,
+              timeout: FRAMES_IDLE_TIMEOUT,
+            })
+            .catch(timedOut)
+          await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
+        }
+
+        await page.evaluate("document.fonts.ready")
+      }
 
       if (VIDEO_FORMATS.includes(format)) {
         return await record(page, {

@@ -109,6 +109,7 @@ Videos take more options, alongside the media ones above, e.g., `screenshots/102
 | `fps` | `1` to `30` | `30` for MP4, `15` for WebP, `10` for GIF | Frames per second; fewer record faster and make smaller files |
 | `quality` | `1` to `100` | `80` | For MP4 and WebP, and JPEG screenshots |
 | `scroll` | Element ids or positions, e.g., `features;2000px` | None | Where to scroll to in turn, pausing at the top and at each one |
+| `start` | A time, e.g., `1m15s` | `0s` | Where to start a YouTube video |
 
 Scrolling to an element respects its `scroll-margin-top`, and positions are from the top, so `scroll=2000px;0px` scrolls down and back up.
 
@@ -116,6 +117,8 @@ Formats ignore options they don't use, like `quality` on a GIF or `duration` on 
 
 | [![Travels](https://steve.ly/screenshots/theme=dark/travels@480p.webp)](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,scroll=2026;2025;2024,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.webp) |
 | --: | --: | --: |
+
+YouTube videos can be recorded by their ID, without YouTube's player around them, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtube/_TcEfYlW4PA.webp`. They need a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
 
 For a video card, add tags like these:
 
