@@ -954,6 +954,31 @@ describe("Browser", () => {
     expect(record).toHaveBeenCalledTimes(2)
   })
 
+  it("renders three pages at a time, starting the rest as each one finishes", async () => {
+    const finishes = []
+    instance.page.screenshot.mockImplementation(() => new Promise((resolve) => finishes.push(() => resolve("png-bytes"))))
+
+    const responses = [1, 2, 3, 4, 5].map((n) => browser.fetch({ url: `https://example.com/screenshot/foo/${n}.png` }))
+
+    await vi.waitFor(() => expect(instance.page.screenshot).toHaveBeenCalledTimes(3))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(instance.page.screenshot).toHaveBeenCalledTimes(3)
+
+    finishes[0]()
+
+    await vi.waitFor(() => expect(instance.page.screenshot).toHaveBeenCalledTimes(4))
+
+    for (let i = 1; i < 4; i++) {
+      finishes[i]()
+    }
+
+    await vi.waitFor(() => expect(instance.page.screenshot).toHaveBeenCalledTimes(5))
+    finishes[4]()
+
+    expect(await Promise.all(responses.map(async (response) => (await response).status))).toEqual([200, 200, 200, 200, 200])
+    expect(browser.rendering).toBe(0)
+  })
+
   it("moves on to the next recording when one fails", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     vi.mocked(record).mockResolvedValue("video-bytes").mockRejectedValueOnce(new Error("boom"))

@@ -13,6 +13,8 @@ const DEFAULT_HEIGHT = 720
 const DEFAULT_QUALITY = 80
 const DEFAULT_SCALE = 1
 const ERROR_TTL = 5 * 60
+// Pages rendering at once, beyond which requests wait their turn, so a burst of them can't starve the browser
+const MAX_PAGES = 3
 const NETWORK_IDLE_TIMEOUT = 5 * 1000
 // Old names for options, still understood
 const ALIASES = { "color-scheme": "theme" }
@@ -233,6 +235,8 @@ export class Browser {
     this.pending = 0
     this.inflight = new Map()
     this.recordings = Promise.resolve()
+    this.rendering = 0
+    this.waiting = []
     this.storage = this.state.storage
   }
 
@@ -309,7 +313,9 @@ export class Browser {
       const options = { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, theme, width, zoom }
 
       // Recordings take minutes and work the browser hard enough that several at once crash it, so they take turns
-      screenshot = await (VIDEO_FORMATS.includes(format) ? this.queue(() => this.attempt(url, options)) : this.attempt(url, options))
+      const render = () => this.limit(() => this.attempt(url, options))
+
+      screenshot = await (VIDEO_FORMATS.includes(format) ? this.queue(render) : render())
 
       // Pass error pages through instead of screenshotting them
       if (screenshot instanceof Response) {
@@ -359,6 +365,28 @@ export class Browser {
     this.recordings = turn.catch(() => {})
 
     return turn
+  }
+
+  // Runs a task once fewer than MAX_PAGES are rendering, first come first served
+  async limit(task) {
+    if (this.rendering >= MAX_PAGES) {
+      await new Promise((resolve) => this.waiting.push(resolve))
+    } else {
+      this.rendering++
+    }
+
+    try {
+      return await task()
+    } finally {
+      // A finished task hands its place straight to the next in line
+      const next = this.waiting.shift()
+
+      if (next) {
+        next()
+      } else {
+        this.rendering--
+      }
+    }
   }
 
   // Tries once more in a new browser when the browser dies, which takes everything in it down too
