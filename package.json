@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.10",
-    "@cloudflare/puppeteer": "^1.0.6",
+    "@cloudflare/puppeteer": "^3.0.0",
     "@vitest/coverage-v8": "^4.1.11",
     "vitest": "^4.1.11",
     "wrangler": "^4.77.0"

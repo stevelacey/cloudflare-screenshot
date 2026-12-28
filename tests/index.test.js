@@ -39,7 +39,7 @@ function createMockBrowserInstance() {
   return {
     page,
     context,
-    isConnected: vi.fn().mockReturnValue(true),
+    connected: true,
     createBrowserContext: vi.fn().mockResolvedValue(context),
     close: vi.fn().mockResolvedValue(undefined),
   }
@@ -538,7 +538,7 @@ describe("Browser", () => {
       url: "https://example.com/screenshot/foo/bar",
     })
 
-    expect(puppeteer.launch).toHaveBeenCalledWith(env.MYBROWSER, { keep_alive: 600000 })
+    expect(puppeteer.launch).toHaveBeenCalledWith(env.MYBROWSER, { keep_alive: 600000, lab: true })
     expect(instance.page.setViewport).toHaveBeenCalledWith({
       width: 1280,
       height: 720,
@@ -881,12 +881,12 @@ describe("Browser", () => {
     await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
 
     expect(puppeteer.launch).toHaveBeenCalledTimes(1)
-    expect(instance.isConnected).toHaveBeenCalled()
   })
 
   it("relaunches when the existing browser is no longer connected", async () => {
     await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
-    instance.isConnected.mockReturnValueOnce(false)
+    instance.connected = false
+    puppeteer.launch.mockResolvedValueOnce(createMockBrowserInstance())
 
     await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
 
@@ -906,7 +906,7 @@ describe("Browser", () => {
     const replacement = createMockBrowserInstance()
     puppeteer.launch.mockResolvedValueOnce(instance).mockResolvedValueOnce(replacement)
     instance.page.screenshot.mockImplementationOnce(async () => {
-      instance.isConnected.mockReturnValue(false)
+      instance.connected = false
       throw new Error("Protocol error: Connection closed.")
     })
 
@@ -922,7 +922,7 @@ describe("Browser", () => {
     puppeteer.launch.mockResolvedValueOnce(instance).mockResolvedValueOnce(replacement)
     for (const dying of [instance, replacement]) {
       dying.page.screenshot.mockImplementationOnce(async () => {
-        dying.isConnected.mockReturnValue(false)
+        dying.connected = false
         throw new Error("Protocol error: Connection closed.")
       })
     }

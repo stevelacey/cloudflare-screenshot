@@ -352,8 +352,10 @@ export class Browser {
 
   // Requests that arrive while the browser is launching share the launch
   async connect() {
-    if (!this.browser?.isConnected()) {
-      this.launching ??= puppeteer.launch(this.env.MYBROWSER, { keep_alive: BROWSER_IDLE_LIMIT }).finally(() => {
+    if (!this.browser?.connected) {
+      // Only lab browsers have WebGL, which maps and globes need: since Chrome 159, Browser Rendering's standard browsers
+      // can't use the software renderer that stands in for a GPU
+      this.launching ??= puppeteer.launch(this.env.MYBROWSER, { keep_alive: BROWSER_IDLE_LIMIT, lab: true }).finally(() => {
         this.launching = null
       })
       this.browser = await this.launching
@@ -397,7 +399,7 @@ export class Browser {
     try {
       return await this.render(url, options)
     } catch (e) {
-      if (this.browser.isConnected()) {
+      if (this.browser.connected) {
         throw e
       }
 
