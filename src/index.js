@@ -34,6 +34,10 @@ const OPTIONS = {
   theme: /^(light|dark)$/,
 }
 const STORAGE_TTL = 7 * 24 * 60 * 60
+// Link previews, and warm-og getting them ready, which are what screenshots are made for. Anything else, mostly scrapers
+// following og:image tags, is only given screenshots that already exist, so the browser isn't kept busy with ones no one sees
+const RENDERERS =
+  /warm-og|facebookexternalhit|Facebot|Twitterbot|WhatsApp|TelegramBot|Slackbot|Slack-ImgProxy|Discordbot|LinkedInBot|Mastodon|Bluesky|Cardyb|redditbot|Pinterest|SkypeUriPreview|Iframely|Embedly/i
 const URL_PATTERN = regexMerge(
   /^(?<base>https:\/\/[\w./]+)\/screenshots?/,
   /(?:\/(?<width>[0-9]+)x(?<height>[0-9]+))?/,
@@ -214,6 +218,13 @@ async function purge(request, env, settings) {
   return new Response(null, { status: 204 })
 }
 
+// A link preview, or the site showing one of its own screenshots on its pages
+function renders(request) {
+  const referer = request.headers?.get("Referer")
+
+  return RENDERERS.test(request.headers?.get("User-Agent") ?? "") || (!!referer && URL.parse(referer)?.host === new URL(request.url).host)
+}
+
 export default {
   async fetch(request, env, ctx) {
     const settings = settingsFor(request.url)
@@ -239,11 +250,16 @@ export default {
       const uploaded = existing.uploaded ? new Date(existing.uploaded).getTime() : null
 
       // If stale, trigger background refresh for next visitor
-      if (uploaded && Date.now() - uploaded > STORAGE_TTL * 1000) {
+      if (uploaded && Date.now() - uploaded > STORAGE_TTL * 1000 && renders(request)) {
         ctx.waitUntil(browserFor(env).fetch(request.url))
       }
 
       return await serveScreenshot(request, existing, settings.format)
+    }
+
+    // Not stored for anyone else to pick up, since a preview that comes along later must still get its screenshot made
+    if (!renders(request)) {
+      return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } })
     }
 
     // A page that failed moments ago is likely to fail again, so that's remembered for a few minutes

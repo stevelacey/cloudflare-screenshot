@@ -70,6 +70,8 @@ Environment variables
 Purging
 -------
 
+Screenshots are only made for link previews (X, Facebook and iMessage, WhatsApp, Telegram, Slack, Discord, LinkedIn, Mastodon, Bluesky and the like), for tools that get them ready with `warm-og` in their user agent, and for the site's own pages showing them. Anything else, mostly scrapers following `og:image` tags, gets a screenshot only if one is already stored, and a 404 otherwise.
+
 Screenshots are stored for a week, then refreshed in the background the next time they're requested. To replace one sooner, send a `DELETE` for its URL with your `PURGE_TOKEN`, and the next request makes a new one:
 
 ```sh

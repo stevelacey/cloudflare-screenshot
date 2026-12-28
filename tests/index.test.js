@@ -50,6 +50,11 @@ function createStorage() {
   return { setAlarm: vi.fn().mockResolvedValue(undefined) }
 }
 
+// What a link preview sends, which screenshots are made for
+function preview(url, headers = {}) {
+  return { url, headers: new Headers({ "User-Agent": "Twitterbot/1.0", ...headers }) }
+}
+
 function createEnv(overrides = {}) {
   const stub = { fetch: vi.fn() }
   return {
@@ -92,7 +97,7 @@ describe("worker.fetch", () => {
   })
 
   it("returns an empty 404 for the root instead of screenshotting it", async () => {
-    const response = await worker.fetch({ url: "https://example.com/screenshots/" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshots/"), env, ctx)
 
     expect(response.status).toBe(404)
     expect(await response.text()).toBe("")
@@ -105,7 +110,7 @@ describe("worker.fetch", () => {
       uploaded: new Date().toISOString(),
     })
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get).toHaveBeenCalledWith("example.com/foo/bar.png")
     expect(await response.text()).toBe("cached-bytes")
@@ -120,7 +125,7 @@ describe("worker.fetch", () => {
       uploaded: new Date().toISOString(),
     })
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.pdf" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.pdf"), env, ctx)
 
     expect(response.headers.get("Content-Type")).toBe("application/pdf")
   })
@@ -131,7 +136,7 @@ describe("worker.fetch", () => {
       uploaded: new Date().toISOString(),
     })
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.mp4" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.mp4"), env, ctx)
 
     expect(response.headers.get("Content-Type")).toBe("video/mp4")
   })
@@ -142,7 +147,7 @@ describe("worker.fetch", () => {
       uploaded: new Date().toISOString(),
     })
 
-    const response = await worker.fetch({ url: "https://example.com/screenshots/foo/bar" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshots/foo/bar"), env, ctx)
 
     expect(response.headers.get("Content-Type")).toBe("image/png")
   })
@@ -150,7 +155,7 @@ describe("worker.fetch", () => {
   it("does not trigger a background refresh when the cached entry has no upload time", async () => {
     env.SCREENSHOTS.get.mockResolvedValue({ body: "cached-bytes", uploaded: null })
 
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
 
     expect(env.BROWSER.get).not.toHaveBeenCalled()
   })
@@ -160,17 +165,74 @@ describe("worker.fetch", () => {
     env.SCREENSHOTS.get.mockResolvedValue({ body: "stale-bytes", uploaded: staleDate })
     env.stub.fetch.mockResolvedValue(new Response("fresh-bytes", { status: 200 }))
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
 
     expect(await response.text()).toBe("stale-bytes")
     expect(env.stub.fetch).toHaveBeenCalledWith("https://example.com/screenshot/foo/bar.png")
     expect(await ctx.waitUntil.mock.calls[0][0]).toBeInstanceOf(Response)
   })
 
+  it("serves a scraper the stale copy without refreshing it", async () => {
+    const staleDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
+    env.SCREENSHOTS.get.mockResolvedValue({ body: "stale-bytes", uploaded: staleDate })
+    const scraper = { url: "https://example.com/screenshot/foo/bar.png", headers: new Headers({ "User-Agent": "Mozilla/5.0 Chrome/159.0.0.0" }) }
+
+    const response = await worker.fetch(scraper, env, ctx)
+
+    expect(await response.text()).toBe("stale-bytes")
+    expect(env.stub.fetch).not.toHaveBeenCalled()
+  })
+
+  it("makes nothing for a scraper, and keeps the miss out of caches so a preview still gets it made", async () => {
+    const scraper = { url: "https://example.com/screenshot/foo/bar.png", headers: new Headers({ "User-Agent": "Mozilla/5.0 Chrome/159.0.0.0" }) }
+
+    const response = await worker.fetch(scraper, env, ctx)
+
+    expect(response.status).toBe(404)
+    expect(response.headers.get("Cache-Control")).toBe("no-store")
+    expect(env.stub.fetch).not.toHaveBeenCalled()
+  })
+
+  it("makes nothing for a request with no headers", async () => {
+    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+
+    expect(response.status).toBe(404)
+    expect(env.stub.fetch).not.toHaveBeenCalled()
+  })
+
+  it("makes screenshots the site shows on its own pages", async () => {
+    env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
+    const page = { url: "https://example.com/screenshot/foo/bar.mp4", headers: new Headers({ Referer: "https://example.com/about" }) }
+
+    const response = await worker.fetch(page, env, ctx)
+
+    expect(await response.text()).toBe("bytes")
+  })
+
+  it("makes nothing for another site's pages or a referer that isn't a URL", async () => {
+    for (const referer of ["https://elsewhere.com/", "nonsense"]) {
+      const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png", headers: new Headers({ Referer: referer }) }, env, ctx)
+
+      expect(response.status).toBe(404)
+    }
+
+    expect(env.stub.fetch).not.toHaveBeenCalled()
+  })
+
+  it("makes screenshots for warm-og and link previews", async () => {
+    env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
+
+    for (const agent of ["Mozilla/5.0 (compatible; warm-og; +https://steve.ly)", "facebookexternalhit/1.1", "WhatsApp/2.23", "Slackbot-LinkExpanding 1.0"]) {
+      await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png", headers: new Headers({ "User-Agent": agent }) }, env, ctx)
+    }
+
+    expect(env.stub.fetch).toHaveBeenCalledTimes(4)
+  })
+
   it("fetches and serves a new screenshot on a cache miss", async () => {
     env.stub.fetch.mockResolvedValue(new Response("brand-new-bytes", { status: 200 }))
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/1024x768/foo/bar.png" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/1024x768/foo/bar.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get).toHaveBeenCalledWith("example.com/foo/bar-1024x768.png")
     expect(env.stub.fetch).toHaveBeenCalledWith("https://example.com/screenshot/1024x768/foo/bar.png")
@@ -181,7 +243,7 @@ describe("worker.fetch", () => {
   it("builds the cache key from scale, format, and query string", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar.pdf?dark=on" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar.pdf?dark=on"), env, ctx)
 
     expect(env.SCREENSHOTS.get).toHaveBeenCalledWith("example.com/foo/bar.pdf?dark=on")
   })
@@ -189,9 +251,9 @@ describe("worker.fetch", () => {
   it("includes duration and scroll in the cache key, whichever order they come in", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/1200x630/duration=20s/foo/bar@2x.mp4" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/scroll=300px,duration=2s/foo/bar.mp4" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/duration=8s,scroll=year-2026;2000px;0px/foo/bar.mp4" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/1200x630/duration=20s/foo/bar@2x.mp4"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/scroll=300px,duration=2s/foo/bar.mp4"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/duration=8s,scroll=year-2026;2000px;0px/foo/bar.mp4"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([
       ["example.com/foo/bar-1200x630-20s@2x.mp4"],
@@ -203,8 +265,8 @@ describe("worker.fetch", () => {
   it("includes fps and quality in the cache key", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/quality=60,fps=8,duration=10s/foo/bar@480p.webp" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/fps=15/foo/bar.gif" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/quality=60,fps=8,duration=10s/foo/bar@480p.webp"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/fps=15/foo/bar.gif"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-10s-8fps-q60@480p.webp"], ["example.com/foo/bar-15fps.gif"]])
   })
@@ -212,8 +274,8 @@ describe("worker.fetch", () => {
   it("includes emulated media in the cache key", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/motion=reduce,theme=dark/foo/bar.mp4" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/media=print,contrast=more,theme=light/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/motion=reduce,theme=dark/foo/bar.mp4"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/media=print,contrast=more,theme=light/foo/bar.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-dark-reduce-motion.mp4"], ["example.com/foo/bar-print-light-more-contrast.png"]])
   })
@@ -221,8 +283,8 @@ describe("worker.fetch", () => {
   it("stores options given in any order as the same file", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/duration=10s,quality=50,theme=dark/foo/bar.mp4" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/theme=dark,quality=50,duration=10s/foo/bar.mp4" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/duration=10s,quality=50,theme=dark/foo/bar.mp4"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/theme=dark,quality=50,duration=10s/foo/bar.mp4"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-10s-q50-dark.mp4"], ["example.com/foo/bar-10s-q50-dark.mp4"]])
   })
@@ -230,8 +292,8 @@ describe("worker.fetch", () => {
   it("still takes color-scheme, the old name for theme, storing it as the same file", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/color-scheme=dark/foo/bar.png" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/theme=dark/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/color-scheme=dark/foo/bar.png"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/theme=dark/foo/bar.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-dark.png"], ["example.com/foo/bar-dark.png"]])
   })
@@ -239,8 +301,8 @@ describe("worker.fetch", () => {
   it("includes the effect in the cache key", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/effect=crt/foo/bar.mp4" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/effect=crt/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/effect=crt/foo/bar.mp4"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/effect=crt/foo/bar.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-crt.mp4"], ["example.com/foo/bar.png"]])
   })
@@ -248,14 +310,14 @@ describe("worker.fetch", () => {
   it("ignores options the format doesn't use, storing them as the same file", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/quality=50/foo/bar.gif" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/quality=50,duration=10s,fps=8,scroll=a/foo/bar" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/media=print,theme=dark/foo/bar.pdf" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/media=screen/foo/bar.png" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/media=screen/foo/bar.pdf" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/motion=reduce/foo/bar.png" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/motion=no-preference/foo/bar.png" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/motion=no-preference/foo/bar.mp4" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/quality=50/foo/bar.gif"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/quality=50,duration=10s,fps=8,scroll=a/foo/bar"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/media=print,theme=dark/foo/bar.pdf"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/media=screen/foo/bar.png"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/media=screen/foo/bar.pdf"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/motion=reduce/foo/bar.png"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/motion=no-preference/foo/bar.png"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/motion=no-preference/foo/bar.mp4"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([
       ["example.com/foo/bar.gif"],
@@ -270,8 +332,8 @@ describe("worker.fetch", () => {
   })
 
   it("says which option is unknown or invalid", async () => {
-    const unknown = await worker.fetch({ url: "https://example.com/screenshot/duration=5s,colorscheme=dark/foo/bar.png" }, env, ctx)
-    const invalid = await worker.fetch({ url: "https://example.com/screenshot/duration=60s/foo/bar.mp4" }, env, ctx)
+    const unknown = await worker.fetch(preview("https://example.com/screenshot/duration=5s,colorscheme=dark/foo/bar.png"), env, ctx)
+    const invalid = await worker.fetch(preview("https://example.com/screenshot/duration=60s/foo/bar.mp4"), env, ctx)
 
     expect(await unknown.text()).toBe("Unknown option: colorscheme")
     expect(unknown.headers.get("Content-Type")).toBe("text/plain")
@@ -325,9 +387,9 @@ describe("worker.fetch", () => {
   it("includes resolution in the cache key, storing 2160p and 4k as one file", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/1200x630/duration=3s/foo/bar@480p.webp" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar@2160p.png" }, env, ctx)
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar@4k.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/1200x630/duration=3s/foo/bar@480p.webp"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar@2160p.png"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar@4k.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get.mock.calls).toEqual([
       ["example.com/foo/bar-1200x630-3s@480p.webp"],
@@ -339,7 +401,7 @@ describe("worker.fetch", () => {
   it("includes scale in the cache key", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar@2x.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar@2x.png"), env, ctx)
 
     expect(env.SCREENSHOTS.get).toHaveBeenCalledWith("example.com/foo/bar@2x.png")
   })
@@ -347,7 +409,7 @@ describe("worker.fetch", () => {
   it("passes a failed cache-miss fetch through", async () => {
     env.stub.fetch.mockResolvedValue(new Response("boom", { status: 502 }))
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
 
     expect(response.status).toBe(502)
     expect(await response.text()).toBe("boom")
@@ -358,7 +420,7 @@ describe("worker.fetch", () => {
       new Response("Failed to render page: boom", { status: 500, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" } }),
     )
 
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
     await ctx.waitUntil.mock.calls[0][0]
 
     const [url, remembered] = caches.default.put.mock.calls[0]
@@ -373,7 +435,7 @@ describe("worker.fetch", () => {
   it("remembers error pages passed through from the site", async () => {
     env.stub.fetch.mockResolvedValue(new Response(null, { status: 404 }))
 
-    await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
     await ctx.waitUntil.mock.calls[0][0]
 
     const [, remembered] = caches.default.put.mock.calls[0]
@@ -386,7 +448,7 @@ describe("worker.fetch", () => {
   it("serves a remembered failure without rendering again", async () => {
     caches.default.match.mockResolvedValue(new Response(null, { status: 404 }))
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
 
     expect(response.status).toBe(404)
     expect(caches.default.match).toHaveBeenCalledWith("https://example.com/screenshot/foo/bar.png")
@@ -397,7 +459,7 @@ describe("worker.fetch", () => {
     for (const status of [200, 429]) {
       env.stub.fetch.mockResolvedValue(new Response("bytes", { status }))
 
-      await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png" }, env, ctx)
+      await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
     }
 
     expect(ctx.waitUntil).not.toHaveBeenCalled()
@@ -407,8 +469,8 @@ describe("worker.fetch", () => {
     const uploaded = new Date("2026-10-01T00:00:00Z")
     env.SCREENSHOTS.get.mockResolvedValue({ body: "cached-bytes", uploaded, httpEtag: '"abc"' })
 
-    const fresh = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png", headers: new Headers() }, env, ctx)
-    const unchanged = await worker.fetch({ url: "https://example.com/screenshot/foo/bar.png", headers: new Headers({ "If-None-Match": '"abc"' }) }, env, ctx)
+    const fresh = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png"), env, ctx)
+    const unchanged = await worker.fetch(preview("https://example.com/screenshot/foo/bar.png", { "If-None-Match": '"abc"' }), env, ctx)
 
     expect(fresh.status).toBe(200)
     expect(fresh.headers.get("ETag")).toBe('"abc"')
@@ -421,7 +483,7 @@ describe("worker.fetch", () => {
   it("serves JPEGs", async () => {
     env.SCREENSHOTS.get.mockResolvedValue({ body: "cached-bytes", uploaded: new Date().toISOString() })
 
-    const response = await worker.fetch({ url: "https://example.com/screenshot/quality=60/foo/bar.jpg" }, env, ctx)
+    const response = await worker.fetch(preview("https://example.com/screenshot/quality=60/foo/bar.jpg"), env, ctx)
 
     expect(env.SCREENSHOTS.get).toHaveBeenCalledWith("example.com/foo/bar-q60.jpg")
     expect(response.headers.get("Content-Type")).toBe("image/jpeg")
