@@ -1,5 +1,6 @@
 import puppeteer from "@cloudflare/puppeteer"
 import { regexMerge } from "./support"
+import throttle from "./throttle.browser.js"
 import { prepare, record } from "./video"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
@@ -447,9 +448,7 @@ export class Browser {
         await session.send("Emulation.setEmulatedMedia", { media: media ?? "", features })
       }
 
-      if (VIDEO_FORMATS.includes(format)) {
-        await prepare(page)
-      }
+      await (VIDEO_FORMATS.includes(format) ? prepare(page) : page.evaluateOnNewDocument(throttle))
 
       const response = await page.goto(url, { waitUntil: "load" })
 

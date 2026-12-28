@@ -7,6 +7,8 @@ vi.mock("@cloudflare/puppeteer", () => ({
   default: { launch: vi.fn() },
 }))
 
+vi.mock("../src/throttle.browser.js", () => ({ default: "throttle-source" }))
+
 vi.mock("../src/video.js", () => ({
   prepare: vi.fn().mockResolvedValue(undefined),
   record: vi.fn().mockResolvedValue("video-bytes"),
@@ -20,6 +22,7 @@ function createMockPage() {
     setViewport: vi.fn().mockResolvedValue(undefined),
     goto: vi.fn().mockResolvedValue({ ok: () => true, status: () => 200 }),
     waitForNetworkIdle: vi.fn().mockResolvedValue(undefined),
+    evaluateOnNewDocument: vi.fn().mockResolvedValue(undefined),
     evaluate: vi.fn().mockResolvedValue(undefined),
     pdf: vi.fn().mockResolvedValue("pdf-bytes"),
     screenshot: vi.fn().mockResolvedValue("png-bytes"),
@@ -633,6 +636,7 @@ describe("Browser", () => {
     })
 
     expect(prepare).toHaveBeenCalledWith(instance.page)
+    expect(instance.page.evaluateOnNewDocument).not.toHaveBeenCalled()
     expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(instance.page.goto.mock.invocationCallOrder[0])
     expect(instance.page.goto).toHaveBeenCalledWith("https://example.com/foo/bar", { waitUntil: "load" })
     expect(record).toHaveBeenCalledWith(instance.page, { format: "mp4", width: 2400, height: 1260, duration: 20 })
@@ -952,6 +956,14 @@ describe("Browser", () => {
     expect(await (await first).text()).toBe("first-bytes")
     expect(await (await second).text()).toBe("video-bytes")
     expect(record).toHaveBeenCalledTimes(2)
+  })
+
+  it("slows a screenshot's animation frames before the page loads", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(instance.page.evaluateOnNewDocument).toHaveBeenCalledWith("throttle-source")
+    expect(instance.page.evaluateOnNewDocument.mock.invocationCallOrder[0]).toBeLessThan(instance.page.goto.mock.invocationCallOrder[0])
+    expect(prepare).not.toHaveBeenCalled()
   })
 
   it("renders three pages at a time, starting the rest as each one finishes", async () => {

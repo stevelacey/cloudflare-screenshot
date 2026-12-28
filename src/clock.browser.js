@@ -21,7 +21,7 @@
     }
   }
 
-  const run = (target) => {
+  const run = (target, paint = true) => {
     // Capped so a zero-delay interval can't spin forever
     for (let fired = 0; fired < 10000; fired++) {
       let next
@@ -50,6 +50,10 @@
     }
 
     now = target
+
+    if (!paint) {
+      return
+    }
 
     const callbacks = [...frames.values()]
 
@@ -85,9 +89,19 @@
   performance.now = () => origin + now
   Date.now = () => epoch + now
 
+  // Until recording starts, the page paints a few times a second rather than every frame, which leaves a browser without a
+  // GPU enough time to load it when it draws something heavy like a WebGL globe
+  let painted = -Infinity
+
   const tick = () => {
     if (!frozen) {
-      run(real.now() - origin)
+      const paint = real.now() - painted >= 200
+
+      if (paint) {
+        painted = real.now()
+      }
+
+      run(real.now() - origin, paint)
       real.requestAnimationFrame(tick)
     }
   }
