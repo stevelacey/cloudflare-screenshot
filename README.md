@@ -60,7 +60,8 @@ Environment variables
 
 | Variable | Example | |
 | :-- | :-- | :-- |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | | A Cloudflare Access service token, to screenshot a site behind Access |
+| `BROWSER_URL` | `https://brave.example.com` | A Chrome or Brave of your own to render in, with its DevTools port behind Cloudflare Access. Browser Rendering is used when it can't be reached |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | | A Cloudflare Access service token, to screenshot a site behind Access and to reach `BROWSER_URL` |
 | `EXTERNAL_DOMAINS` | `example.org,news.example.net` | Other sites to allow, requested like `screenshots/example.org/some/page.png`; they're never sent `QUERY_PARAMS` or your Cloudflare Access credentials |
 | `PURGE_TOKEN` | | A secret that lets you delete stored screenshots, see [Purging](#purging) |
 | `QUERY_PARAMS` | `dark=on` | Query params appended to every webserver request, to toggle behaviors for screenshots |

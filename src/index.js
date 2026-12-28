@@ -67,6 +67,38 @@ function timedOut(error) {
   }
 }
 
+// Connects to a browser of your own at BROWSER_URL, e.g. https://brave.example.com, rather than one from Browser
+// Rendering. Put it behind Cloudflare Access: the CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET service token gets in
+async function connectTo(env) {
+  const headers = env.CF_ACCESS_CLIENT_ID ? { "CF-Access-Client-Id": env.CF_ACCESS_CLIENT_ID, "CF-Access-Client-Secret": env.CF_ACCESS_CLIENT_SECRET } : {}
+  // Access redirects to its login page when it won't let us in
+  const version = await fetch(new URL("/json/version", env.BROWSER_URL), { headers, redirect: "manual" })
+
+  if (!version.ok) {
+    throw new Error(`${env.BROWSER_URL} answered ${version.status}`)
+  }
+
+  // The browser names its own address, which is only right on the machine it runs on
+  const { webSocketDebuggerUrl } = await version.json()
+  const response = await fetch(new URL(new URL(webSocketDebuggerUrl).pathname, env.BROWSER_URL), {
+    headers: { ...headers, Upgrade: "websocket" },
+  })
+  const socket = response.webSocket
+
+  if (!socket) {
+    throw new Error(`${env.BROWSER_URL} refused the connection with ${response.status}`)
+  }
+
+  socket.accept()
+
+  const transport = { send: (message) => socket.send(message), close: () => socket.close() }
+
+  socket.addEventListener("message", ({ data }) => transport.onmessage?.(data))
+  socket.addEventListener("close", () => transport.onclose?.())
+
+  return await puppeteer.connect({ transport })
+}
+
 const browserFor = (env) => env.BROWSER.get(env.BROWSER.idFromName("browser"))
 
 function outputSize({ resolution, scale, uhd }) {
@@ -363,13 +395,32 @@ export class Browser {
   // Requests that arrive while the browser is launching share the launch
   async connect() {
     if (!this.browser?.connected) {
-      // Only lab browsers have WebGL, which maps and globes need: since Chrome 159, Browser Rendering's standard browsers
-      // can't use the software renderer that stands in for a GPU
-      this.launching ??= puppeteer.launch(this.env.MYBROWSER, { keep_alive: BROWSER_IDLE_LIMIT, lab: true }).finally(() => {
+      this.launching ??= this.open().finally(() => {
         this.launching = null
       })
       this.browser = await this.launching
     }
+  }
+
+  // Uses the browser at BROWSER_URL when there is one, and Browser Rendering when there isn't or it can't be reached
+  async open() {
+    if (this.env.BROWSER_URL) {
+      try {
+        const browser = await connectTo(this.env)
+
+        this.remote = true
+
+        return browser
+      } catch (e) {
+        console.error(`Using Browser Rendering, since ${this.env.BROWSER_URL} can't be reached:`, e.message)
+      }
+    }
+
+    this.remote = false
+
+    // Only lab browsers have WebGL, which maps and globes need: since Chrome 159, Browser Rendering's standard browsers
+    // can't use the software renderer that stands in for a GPU
+    return await puppeteer.launch(this.env.MYBROWSER, { keep_alive: BROWSER_IDLE_LIMIT, lab: true })
   }
 
   queue(task) {
@@ -519,7 +570,8 @@ export class Browser {
     // A screenshot in progress will schedule another alarm when it finishes
     if (this.pending === 0 && this.browser) {
       try {
-        await this.browser.close()
+        // A browser of our own keeps running for next time, so only the connection to it closes
+        await (this.remote ? this.browser.disconnect() : this.browser.close())
       } catch (_e) {
         // Ignore errors when closing
       }

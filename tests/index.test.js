@@ -1,10 +1,10 @@
 import puppeteer from "@cloudflare/puppeteer"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import worker, { Browser } from "../src/index.js"
 import { prepare, record } from "../src/video.js"
 
 vi.mock("@cloudflare/puppeteer", () => ({
-  default: { launch: vi.fn() },
+  default: { connect: vi.fn(), launch: vi.fn() },
 }))
 
 vi.mock("../src/throttle.browser.js", () => ({ default: "throttle-source" }))
@@ -1066,6 +1066,137 @@ describe("Browser", () => {
     expect(response.status).toBe(500)
     expect(response.headers.get("Retry-After")).toBeNull()
     expect(await response.text()).toBe("Failed to launch browser: undefined")
+  })
+})
+
+describe("Browser with a browser of its own", () => {
+  let env
+  let browser
+  let instance
+  let socket
+
+  function createSocket() {
+    const listeners = {}
+
+    return {
+      accept: vi.fn(),
+      send: vi.fn(),
+      close: vi.fn(),
+      addEventListener: vi.fn((type, listener) => {
+        listeners[type] = listener
+      }),
+      emit: (type, event) => listeners[type](event),
+    }
+  }
+
+  beforeEach(() => {
+    env = createEnv({ BROWSER_URL: "https://brave.example.com", CF_ACCESS_CLIENT_ID: "id", CF_ACCESS_CLIENT_SECRET: "secret" })
+    instance = createMockBrowserInstance()
+    instance.disconnect = vi.fn().mockResolvedValue(undefined)
+    socket = createSocket()
+    puppeteer.connect.mockReset()
+    puppeteer.connect.mockResolvedValue(instance)
+    puppeteer.launch.mockReset()
+    puppeteer.launch.mockResolvedValue(createMockBrowserInstance())
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) =>
+        String(url).endsWith("/json/version")
+          ? new Response(JSON.stringify({ webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/abc" }))
+          : { status: 101, webSocket: socket },
+      ),
+    )
+    browser = new Browser({ storage: createStorage() }, env)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("renders in the browser at BROWSER_URL, getting through Access", async () => {
+    const response = await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+    const access = { "CF-Access-Client-Id": "id", "CF-Access-Client-Secret": "secret" }
+
+    expect(await response.text()).toBe("png-bytes")
+    expect(fetch).toHaveBeenCalledWith(new URL("https://brave.example.com/json/version"), { headers: access, redirect: "manual" })
+    expect(fetch).toHaveBeenCalledWith(new URL("https://brave.example.com/devtools/browser/abc"), {
+      headers: { ...access, Upgrade: "websocket" },
+    })
+    expect(socket.accept).toHaveBeenCalled()
+    expect(puppeteer.launch).not.toHaveBeenCalled()
+    expect(instance.page.screenshot).toHaveBeenCalled()
+  })
+
+  it("passes messages between puppeteer and the browser", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+    const { transport } = puppeteer.connect.mock.calls[0][0]
+    transport.onmessage = vi.fn()
+    transport.onclose = vi.fn()
+
+    transport.send("to the browser")
+    socket.emit("message", { data: "from the browser" })
+    transport.close()
+    socket.emit("close")
+
+    expect(socket.send).toHaveBeenCalledWith("to the browser")
+    expect(transport.onmessage).toHaveBeenCalledWith("from the browser")
+    expect(socket.close).toHaveBeenCalled()
+    expect(transport.onclose).toHaveBeenCalled()
+  })
+
+  it("ignores the browser's messages until puppeteer listens", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(() => socket.emit("message", { data: "early" })).not.toThrow()
+    expect(() => socket.emit("close")).not.toThrow()
+  })
+
+  it("connects without Access headers when there's no service token", async () => {
+    browser.env = createEnv({ BROWSER_URL: "https://brave.example.com" })
+
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(fetch).toHaveBeenCalledWith(new URL("https://brave.example.com/json/version"), { headers: {}, redirect: "manual" })
+  })
+
+  it("falls back to Browser Rendering when Access turns it away", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    fetch.mockResolvedValueOnce(new Response(null, { status: 302 }))
+
+    const response = await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(response.status).toBe(200)
+    expect(puppeteer.launch).toHaveBeenCalledWith(env.MYBROWSER, { keep_alive: 600000, lab: true })
+    expect(error).toHaveBeenCalledWith("Using Browser Rendering, since https://brave.example.com can't be reached:", "https://brave.example.com answered 302")
+    error.mockRestore()
+  })
+
+  it("falls back to Browser Rendering when the browser won't open a connection", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    fetch.mockImplementation(async (url) =>
+      String(url).endsWith("/json/version")
+        ? new Response(JSON.stringify({ webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/abc" }))
+        : { status: 502 },
+    )
+
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(puppeteer.launch).toHaveBeenCalled()
+    expect(error).toHaveBeenCalledWith(
+      "Using Browser Rendering, since https://brave.example.com can't be reached:",
+      "https://brave.example.com refused the connection with 502",
+    )
+    error.mockRestore()
+  })
+
+  it("disconnects from its own browser once idle rather than closing it", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    await browser.alarm()
+
+    expect(instance.disconnect).toHaveBeenCalled()
+    expect(instance.close).not.toHaveBeenCalled()
+    expect(browser.browser).toBeNull()
   })
 })
 
