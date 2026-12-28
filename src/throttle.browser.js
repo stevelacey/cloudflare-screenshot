@@ -9,6 +9,9 @@
   let painted = -Infinity
 
   window.requestAnimationFrame = (callback) => {
+    // The worker waits for this to go quiet, which a map or globe does once it's drawn
+    window.screenshotFrameRequested = performance.now()
+
     const id = setTimeout(
       () => {
         frames.set(

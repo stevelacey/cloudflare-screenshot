@@ -22,6 +22,7 @@ function createMockPage() {
     setViewport: vi.fn().mockResolvedValue(undefined),
     goto: vi.fn().mockResolvedValue({ ok: () => true, status: () => 200 }),
     waitForNetworkIdle: vi.fn().mockResolvedValue(undefined),
+    waitForFunction: vi.fn().mockResolvedValue(undefined),
     evaluateOnNewDocument: vi.fn().mockResolvedValue(undefined),
     evaluate: vi.fn().mockResolvedValue(undefined),
     pdf: vi.fn().mockResolvedValue("pdf-bytes"),
@@ -579,6 +580,26 @@ describe("Browser", () => {
     expect(instance.page.screenshot).toHaveBeenCalled()
   })
 
+  it("waits for a still's page to stop asking for frames, then for the requests that set off", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(instance.page.waitForFunction).toHaveBeenCalledWith("performance.now() - (window.screenshotFrameRequested ?? -Infinity) > 1000", {
+      polling: 100,
+      timeout: 10000,
+    })
+    expect(instance.page.waitForNetworkIdle).toHaveBeenCalledTimes(2)
+    expect(instance.page.waitForFunction.mock.invocationCallOrder[0]).toBeLessThan(instance.page.waitForNetworkIdle.mock.invocationCallOrder[1])
+  })
+
+  it("captures a page that never stops asking for frames once the wait for it times out", async () => {
+    instance.page.waitForFunction.mockRejectedValue(Object.assign(new Error("Timed out"), { name: "TimeoutError" }))
+
+    const response = await browser.fetch({ url: "https://example.com/screenshot/foo/bar.png" })
+
+    expect(response.status).toBe(200)
+    expect(instance.page.screenshot).toHaveBeenCalled()
+  })
+
   it("still fails on other errors while waiting for the page to go quiet", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     instance.page.waitForNetworkIdle.mockRejectedValue(new Error("Target closed"))
@@ -637,6 +658,7 @@ describe("Browser", () => {
 
     expect(prepare).toHaveBeenCalledWith(instance.page)
     expect(instance.page.evaluateOnNewDocument).not.toHaveBeenCalled()
+    expect(instance.page.waitForFunction).not.toHaveBeenCalled()
     expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(instance.page.goto.mock.invocationCallOrder[0])
     expect(instance.page.goto).toHaveBeenCalledWith("https://example.com/foo/bar", { waitUntil: "load" })
     expect(record).toHaveBeenCalledWith(instance.page, { format: "mp4", width: 2400, height: 1260, duration: 20 })

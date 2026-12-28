@@ -17,6 +17,9 @@ const ERROR_TTL = 5 * 60
 // Pages rendering at once, beyond which requests wait their turn, so a burst of them can't starve the browser
 const MAX_PAGES = 3
 const NETWORK_IDLE_TIMEOUT = 5 * 1000
+// How long a still's page must go without asking for an animation frame to count as drawn, and the longest to wait for it
+const FRAMES_IDLE_TIME = 1000
+const FRAMES_IDLE_TIMEOUT = 10 * 1000
 // Old names for options, still understood
 const ALIASES = { "color-scheme": "theme" }
 const OPTIONS = {
@@ -55,6 +58,13 @@ const OPTION_FORMATS = {
   "motion=reduce": VIDEO_FORMATS,
   quality: ["jpg", "mp4", "webp"],
   scroll: VIDEO_FORMATS,
+}
+
+// Timing out waiting for a page to settle just means capturing it as it is
+function timedOut(error) {
+  if (error.name !== "TimeoutError") {
+    throw error
+  }
 }
 
 const browserFor = (env) => env.BROWSER.get(env.BROWSER.idFromName("browser"))
@@ -460,11 +470,20 @@ export class Browser {
 
       // Wait for requests to finish rather than for Chrome to call the page idle, which a busy page like one drawing
       // WebGL without a GPU never reaches, and capture anyway if a page keeps polling, e.g. a Turnstile widget
-      await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch((error) => {
-        if (error.name !== "TimeoutError") {
-          throw error
-        }
-      })
+      await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
+
+      // A map or globe keeps drawing after its requests finish, and loads more tiles as it does, so stills wait for it to
+      // stop asking for frames and then for those requests. One that never stops, like a spinning globe, is caught anyway
+      if (!VIDEO_FORMATS.includes(format)) {
+        await page
+          .waitForFunction(`performance.now() - (window.screenshotFrameRequested ?? -Infinity) > ${FRAMES_IDLE_TIME}`, {
+            polling: 100,
+            timeout: FRAMES_IDLE_TIMEOUT,
+          })
+          .catch(timedOut)
+        await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
+      }
+
       await page.evaluate("document.fonts.ready")
 
       if (VIDEO_FORMATS.includes(format)) {
