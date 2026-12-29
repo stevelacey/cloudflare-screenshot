@@ -152,8 +152,10 @@ window.__encoder = {
   },
 
   async emit(count) {
-    // Whole milliseconds that add up to the true running time
-    const duration = Math.round(((this.elapsed + count) * 1000) / this.fps) - Math.round((this.elapsed * 1000) / this.fps)
+    // Whole milliseconds that add up to the true running time. GIFs only count in hundredths of a second
+    const step = this.gif ? 10 : 1
+    const time = (frames) => Math.round((frames * 1000) / this.fps / step) * step
+    const duration = time(this.elapsed + count) - time(this.elapsed)
 
     this.elapsed += count
 
