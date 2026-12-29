@@ -270,6 +270,15 @@ describe("worker.fetch", () => {
     ])
   })
 
+  it("includes speed in the cache key of videos only", async () => {
+    env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
+
+    await worker.fetch(preview("https://example.com/screenshot/speed=2x/foo/bar.webp"), env, ctx)
+    await worker.fetch(preview("https://example.com/screenshot/speed=2x/foo/bar.png"), env, ctx)
+
+    expect(env.SCREENSHOTS.get.mock.calls).toEqual([["example.com/foo/bar-2x.webp"], ["example.com/foo/bar.png"]])
+  })
+
   it("includes fps and quality in the cache key", async () => {
     env.stub.fetch.mockResolvedValue(new Response("bytes", { status: 200 }))
 
@@ -371,6 +380,9 @@ describe("worker.fetch", () => {
       "start=-5s",
       "start=1m15",
       "speed=2s",
+      "speed=2",
+      "speed=0x",
+      "speed=9x",
       "constructor=1",
       "duration=2s,zoom=2",
       "fps=0",
@@ -911,6 +923,12 @@ describe("Browser", () => {
     await browser.fetch({ url: "https://example.com/screenshot/fps=8,quality=60/foo/bar.webp" })
 
     expect(record).toHaveBeenCalledWith(instance.page, expect.objectContaining({ format: "webp", fps: 8, quality: 60 }))
+  })
+
+  it("records at the requested speed", async () => {
+    await browser.fetch({ url: "https://example.com/screenshot/speed=2x/foo/bar.webp" })
+
+    expect(record).toHaveBeenCalledWith(instance.page, expect.objectContaining({ speed: 2 }))
   })
 
   it("emulates the requested media type and features", async () => {

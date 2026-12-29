@@ -32,6 +32,7 @@ const OPTIONS = {
   motion: /^(reduce|no-preference)$/,
   quality: /^([1-9][0-9]?|100)$/,
   scroll: /^([\w-]+(?:;[\w-]+){0,19})$/,
+  speed: /^([1-8])x$/,
   theme: /^(light|dark)$/,
   start: /^((?=\d)(?:\d+h)?(?:\d+m)?(?:\d+s)?)$/,
 }
@@ -64,6 +65,7 @@ const OPTION_FORMATS = {
   "motion=reduce": VIDEO_FORMATS,
   quality: ["jpg", "mp4", "webp"],
   scroll: VIDEO_FORMATS,
+  speed: VIDEO_FORMATS,
 }
 
 // Timing out waiting for a page to settle just means capturing it as it is
@@ -161,6 +163,7 @@ function cacheKey({
   query,
   resolution,
   scroll,
+  speed,
   start,
   theme,
   width,
@@ -182,6 +185,7 @@ function cacheKey({
     motion ? `-${motion}-motion` : "",
     contrast ? `-${contrast}-contrast` : "",
     start ? `-from-${start}` : "",
+    speed ? `-${speed}x` : "",
     scroll ? `-to-${scroll}` : "",
     effect ? `-${effect}` : "",
     outputSize({ resolution, scale, uhd }),
@@ -319,11 +323,12 @@ export class Browser {
   }
 
   async generate(settings, key) {
-    const { base, contrast, duration, effect, format, fps, media, motion, path, quality, resolution, scroll, theme, width, height, scale } = {
+    const { base, contrast, duration, effect, format, fps, media, motion, path, quality, resolution, scroll, speed, theme, width, height, scale } = {
       ...settings,
       scroll: settings.scroll?.split(";"),
       duration: parseInt(settings.duration ?? DEFAULT_DURATION, 10),
       fps: settings.fps && parseInt(settings.fps, 10),
+      speed: settings.speed && parseInt(settings.speed, 10),
       quality: settings.quality && parseInt(settings.quality, 10),
       format: settings.format ?? DEFAULT_FORMAT,
       motion: settings.motion ?? (STILL_FORMATS.includes(settings.format ?? DEFAULT_FORMAT) ? "reduce" : undefined),
@@ -396,6 +401,7 @@ export class Browser {
         quality,
         scroll,
         shrink,
+        speed,
         theme,
         video,
         width,
@@ -521,7 +527,8 @@ export class Browser {
 
   // Each attempt gets a fresh context, so nothing from a refused one carries over
   async render(url, options) {
-    const { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, theme, video, width, zoom } = options
+    const { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, speed, theme, video, width, zoom } =
+      options
     const context = await this.browser.createBrowserContext()
 
     try {
@@ -605,6 +612,7 @@ export class Browser {
           fps,
           quality,
           scroll,
+          speed,
           clip: shrink < 1 ? { x: 0, y: 0, width, height, scale: shrink } : undefined,
         })
       }

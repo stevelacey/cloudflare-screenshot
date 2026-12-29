@@ -169,7 +169,7 @@ async function preload(page, scroll) {
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }))
 }
 
-async function capture(page, encoder, { clip, duration, fps, parts }) {
+async function capture(page, encoder, { clip, duration, fps, parts, speed }) {
   const session = await page.createCDPSession()
   let previous
   let count = 0
@@ -211,7 +211,7 @@ async function capture(page, encoder, { clip, duration, fps, parts }) {
 
             return window.scrollY
           },
-          1000 / fps,
+          (1000 * speed) / fps,
           top,
         )
       }
@@ -235,7 +235,7 @@ async function capture(page, encoder, { clip, duration, fps, parts }) {
   }
 }
 
-export async function record(page, { format, width, height, duration, clip, effect, fps = FRAME_RATES[format], quality = QUALITY, scroll }) {
+export async function record(page, { format, width, height, duration, clip, effect, fps = FRAME_RATES[format], quality = QUALITY, scroll, speed = 1 }) {
   // H.264 needs even dimensions
   const size = format === "mp4" ? { width: width - (width % 2), height: height - (height % 2) } : { width, height }
 
@@ -256,7 +256,7 @@ export async function record(page, { format, width, height, duration, clip, effe
 
     const parts = scroll ? await scrolling(page, scroll) : null
 
-    await capture(page, encoder, { clip, duration, fps, parts })
+    await capture(page, encoder, { clip, duration, fps, parts, speed })
 
     const bytes = new Uint8Array(Buffer.from(await encoder.evaluate(() => window.__encoder.finish()), "base64"))
 

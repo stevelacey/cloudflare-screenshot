@@ -267,6 +267,15 @@ describe("record", () => {
     expect(page.waitForNetworkIdle).not.toHaveBeenCalled()
   })
 
+  it("steps the page's clock further each frame to speed it up", async () => {
+    const page = createPage(Array(4).fill("a"), base64("webp-bytes"))
+
+    await record(page, { format: "webp", width: 320, height: 180, duration: 0.5, fps: 8, speed: 2 })
+
+    expect(page.window.__clock.advance.mock.calls).toEqual([[0], [250], [250], [250]])
+    expect(page.window.__encoder.start).toHaveBeenCalledWith(expect.objectContaining({ fps: 8, frames: 4 }))
+  })
+
   it("records an MP4 with the bundled encoder at even dimensions and optimizes it", async () => {
     const ftyp = box("ftyp", 0)
     const mdat = box("mdat", 0)

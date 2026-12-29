@@ -109,6 +109,7 @@ Videos take more options, alongside the media ones above, e.g., `screenshots/102
 | `fps` | `1` to `30` | `30` for MP4, `15` for WebP, `10` for GIF | Frames per second; fewer record faster and make smaller files |
 | `quality` | `1` to `100` | `80` | For MP4 and WebP, and JPEG screenshots |
 | `scroll` | Element ids or positions, e.g., `features;2000px` | None | Where to scroll to in turn, pausing at the top and at each one |
+| `speed` | `1x` to `8x` | `1x` | How fast the page's animations and videos play in the recording; `duration=3s,speed=2x` covers 6 seconds of them |
 | `start` | A time, e.g., `1m15s` | `0s` | Where to start a YouTube video |
 
 Scrolling to an element respects its `scroll-margin-top`, and positions are from the top, so `scroll=2000px;0px` scrolls down and back up.
@@ -119,6 +120,8 @@ Formats ignore options they don't use, like `quality` on a GIF or `duration` on 
 | --: | --: | --: |
 
 YouTube videos can be recorded by their ID, without YouTube's player around them, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtube/_TcEfYlW4PA.webp`. They need a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
+
+For a moving thumbnail like the ones YouTube shows when you hover a video, which play 6 seconds at double speed and 8 frames a second, use `screenshots/320x180/duration=3s,fps=8,speed=2x,start=9m51s/youtube/JxMjFeuXS3w.webp`. YouTube picks the moment itself, here you pick it with `start`.
 
 For a video card, add tags like these:
 
