@@ -958,11 +958,11 @@ describe("Browser", () => {
       expect(puppeteer.launch).not.toHaveBeenCalled()
     })
 
-    it("converts it for other formats, at the usual size", async () => {
+    it("converts it for other formats, at its own size", async () => {
       const response = await browser.fetch(thumbnail(".gif"))
 
       expect(await response.text()).toBe("converted-bytes")
-      expect(convert).toHaveBeenCalledWith(instance.page, "preview-bytes", { format: "gif", width: 1280, height: 720 })
+      expect(convert).toHaveBeenCalledWith(instance.page, "preview-bytes", { format: "gif", width: 320, height: 180 })
       expect(instance.page.goto).not.toHaveBeenCalled()
       expect(record).not.toHaveBeenCalled()
     })
@@ -976,11 +976,18 @@ describe("Browser", () => {
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", {
         format: "webp",
-        width: 1280,
-        height: 720,
+        width: 320,
+        height: 180,
         duration: 6,
         effect: "crt",
       })
+    })
+
+    it("serves YouTube's own WebP without a size", async () => {
+      const response = await browser.fetch(thumbnail(".webp"))
+
+      expect(await response.text()).toBe("preview-bytes")
+      expect(puppeteer.launch).not.toHaveBeenCalled()
     })
 
     it("ignores options that only change a page or a recording", async () => {

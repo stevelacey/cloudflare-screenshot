@@ -397,8 +397,9 @@ export class Browser {
       speed: settings.speed && parseInt(settings.speed, 10),
       quality: settings.quality && parseInt(settings.quality, 10),
       motion: settings.motion ?? (STILL_FORMATS.includes(format) ? "reduce" : undefined),
-      width: parseInt(settings.width ?? DEFAULT_WIDTH, 10),
-      height: parseInt(settings.height ?? DEFAULT_HEIGHT, 10),
+      // A moving thumbnail comes at YouTube's own size unless asked otherwise, as nothing is gained scaling it up
+      width: parseInt(settings.width ?? (thumbnail && animated ? PREVIEW_WIDTH : DEFAULT_WIDTH), 10),
+      height: parseInt(settings.height ?? (thumbnail && animated ? PREVIEW_HEIGHT : DEFAULT_HEIGHT), 10),
       scale: parseInt(settings.scale ?? DEFAULT_SCALE, 10),
       resolution: settings.uhd ? 2160 : settings.resolution && parseInt(settings.resolution, 10),
     }

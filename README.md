@@ -127,9 +127,9 @@ Videos work by their link without the `https://`. Links to `youtube.com/watch/<i
 
 They're recorded without YouTube's player around them, like any other page, from 10% in unless you set a `start`, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtu.be/_TcEfYlW4PA.webp`. `.png` and `.jpg` are screenshots of the video, of its first frame unless you set a `start`. Recording needs a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
 
-Add `source=thumbnail` to get YouTube's own thumbnails, at the usual size unless you ask for another. `.png` and `.jpg` are the still one.
+Add `source=thumbnail` to get YouTube's own thumbnails, at YouTube's size unless you ask for another. `.png` and `.jpg` are the still one, at 1280x720.
 
-`.webp`, `.gif` and `.mp4` are the moving one YouTube shows when you hover a video. It's 2 or 3 seconds long at 8 frames a second. YouTube makes them at 320x180, so ask for that with `@180p` to get YouTube's own WebP, the sharpest and quickest: `screenshots/source=thumbnail/youtu.be/JxMjFeuXS3w@180p.webp`. `duration`, `effect`, `fps`, `quality` and `speed` work on it. Not every video has one, and those get a 404.
+`.webp`, `.gif` and `.mp4` are the moving one YouTube shows when you hover a video. It's 320x180 and 2 or 3 seconds long at 8 frames a second, and the WebP is YouTube's own file, e.g., `screenshots/source=thumbnail/youtu.be/JxMjFeuXS3w.webp`. `duration`, `effect`, `fps`, `quality` and `speed` work on it. Not every video has one, and those get a 404.
 
 For a video card, add tags like these:
 
