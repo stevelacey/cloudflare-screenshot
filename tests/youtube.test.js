@@ -16,8 +16,8 @@ describe("youtube", () => {
     expect(youtube("/_TcEfYlW4PA", "1h2m3s").start).toBe(3723)
   })
 
-  it("starts at the beginning without a time", () => {
-    expect(youtube("/_TcEfYlW4PA").start).toBe(0)
+  it("leaves the start open without a time", () => {
+    expect(youtube("/_TcEfYlW4PA").start).toBeNull()
   })
 
   it("finds the video under the paths YouTube links to it by", () => {
@@ -92,6 +92,22 @@ describe("cue", () => {
     expect(video.currentTime).toBe(72)
     expect(head.append).toHaveBeenCalledWith({ textContent: expect.stringContaining("body > :not(video) { display: none !important }") })
     expect(body.append).toHaveBeenCalledWith(video)
+  })
+
+  it("starts 10% of the way in without a start", async () => {
+    const { video, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: 600 } }] })
+
+    await cue(page, null)
+
+    expect(video.currentTime).toBe(60)
+  })
+
+  it("starts a live stream from the beginning, as it has no length", async () => {
+    const { video, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: Number.POSITIVE_INFINITY } }] })
+
+    await cue(page, null)
+
+    expect(video.currentTime).toBe(0)
   })
 
   it("reports the player's refusal as worth another attempt", async () => {

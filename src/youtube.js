@@ -2,7 +2,7 @@ const PLAYER_TIMEOUT = 30 * 1000
 
 // Seconds from a time like 75s or 1m15s
 function seconds(time) {
-  const { hours = 0, minutes = 0, seconds = 0 } = time?.match(/^(?:(?<hours>\d+)h)?(?:(?<minutes>\d+)m)?(?:(?<seconds>\d+)s)?$/).groups ?? {}
+  const { hours = 0, minutes = 0, seconds = 0 } = time.match(/^(?:(?<hours>\d+)h)?(?:(?<minutes>\d+)m)?(?:(?<seconds>\d+)s)?$/).groups
 
   return hours * 3600 + minutes * 60 + Number(seconds)
 }
@@ -18,13 +18,14 @@ export function youtube(path, time) {
     return null
   }
 
-  const start = seconds(time)
+  const start = time ? seconds(time) : null
 
   // The watch page rather than the embed, which YouTube sends no video to from a server
-  return { url: `https://www.youtube.com/watch?v=${id}&t=${start}s&hl=en`, start }
+  return { url: `https://www.youtube.com/watch?v=${id}&t=${start ?? 0}s&hl=en`, start }
 }
 
-// Wait out any ad, then hold the video paused on the start frame, filling the page with everything else hidden
+// Wait out any ad, then hold the video paused on the start frame, filling the page with everything else hidden. Without
+// a start, that's 10% of the way in, past any intro
 export async function cue(page, start) {
   const refusal = await page.evaluate(
     async (start, timeout) => {
@@ -44,7 +45,8 @@ export async function cue(page, start) {
 
         if (video && !advert && video.readyState >= 3 && video.currentTime > 0) {
           video.pause()
-          video.currentTime = start
+          // A live stream has no length to take a tenth of
+          video.currentTime = start ?? (Number.isFinite(video.duration) ? video.duration / 10 : 0)
           await new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }))
 
           break

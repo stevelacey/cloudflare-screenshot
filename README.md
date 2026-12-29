@@ -110,7 +110,7 @@ Videos take more options, alongside the media ones above, e.g., `screenshots/102
 | `quality` | `1` to `100` | `80` | For MP4 and WebP, and JPEG screenshots |
 | `scroll` | Element ids or positions, e.g., `features;2000px` | None | Where to scroll to in turn, pausing at the top and at each one |
 | `speed` | `1x` to `8x` | `1x` | How fast the page's animations and videos play in the recording; `duration=3s,speed=2x` covers 6 seconds of them |
-| `start` | A time, e.g., `1m15s` | `0s` | Where to start a YouTube video |
+| `start` | A time, e.g., `1m15s` | 10% in | Where to start a YouTube video; screenshots without one are of the first frame |
 
 Scrolling to an element respects its `scroll-margin-top`, and positions are from the top, so `scroll=2000px;0px` scrolls down and back up.
 

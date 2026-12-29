@@ -827,6 +827,16 @@ describe("Browser", () => {
     expect(await response.text()).toBe("webp-bytes")
   })
 
+  it("cues a YouTube still to the first frame, and leaves a recording to pick its start", async () => {
+    await browser.fetch({ url: "https://example.com/screenshots/youtube/_TcEfYlW4PA.jpg" })
+
+    expect(cue).toHaveBeenLastCalledWith(instance.page, 0)
+
+    await browser.fetch({ url: "https://example.com/screenshots/youtube/_TcEfYlW4PA.mp4" })
+
+    expect(cue).toHaveBeenLastCalledWith(instance.page, null)
+  })
+
   it("tries YouTube again in a fresh context when it refuses", async () => {
     instance.page.goto.mockResolvedValueOnce({ ok: () => false, status: () => 400 })
     vi.mocked(cue).mockRejectedValueOnce(Object.assign(new Error("YouTube: An error occurred"), { retry: true }))
