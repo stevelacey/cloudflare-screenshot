@@ -1,8 +1,8 @@
 import puppeteer from "@cloudflare/puppeteer"
 import { regexMerge } from "./support"
 import throttle from "./throttle.browser.js"
-import { prepare, record } from "./video"
-import { cue, YOUTUBE_HOSTS, youtube } from "./youtube"
+import { convert, prepare, record } from "./video"
+import { cue, preview, YOUTUBE_HOSTS, youtube } from "./youtube"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
 const BROWSER_IDLE_LIMIT = 10 * 60 * 1000
@@ -18,6 +18,9 @@ const ERROR_TTL = 5 * 60
 // Pages rendering at once, beyond which requests wait their turn, so a burst of them can't starve the browser
 const MAX_PAGES = 3
 const NETWORK_IDLE_TIMEOUT = 5 * 1000
+// The size of YouTube's previews, which videos made from one are unless asked otherwise
+const PREVIEW_WIDTH = 320
+const PREVIEW_HEIGHT = 180
 // How long a still's page must go without asking for an animation frame to count as drawn, and the longest to wait for it
 const FRAMES_IDLE_TIME = 1000
 const FRAMES_IDLE_TIMEOUT = 10 * 1000
@@ -149,6 +152,7 @@ function settingsFor(url) {
   return settings
 }
 
+// A YouTube video's URL without a start holds its preview, and one with a start a recording from there, stored apart
 function cacheKey({
   base,
   contrast,
@@ -323,17 +327,36 @@ export class Browser {
   }
 
   async generate(settings, key) {
-    const { base, contrast, duration, effect, format, fps, media, motion, path, quality, resolution, scroll, speed, theme, width, height, scale } = {
+    const format = settings.format ?? DEFAULT_FORMAT
+
+    // YouTube videos are reached through /youtu.be/<id> and the like, and other sites by naming them first when listed in EXTERNAL_DOMAINS
+    const [, host, rest = "/"] = settings.path.match(/^\/([^/]*)(\/.*)?$/)
+    const domains = (this.env.EXTERNAL_DOMAINS ?? "")
+      .split(",")
+      .map((domain) => domain.trim())
+      .filter((domain) => domain)
+    const tube = YOUTUBE_HOSTS.includes(host)
+    const video = tube ? youtube(rest, settings.start) : null
+    const external = tube || domains.includes(host)
+
+    // Only a YouTube video has somewhere to start from
+    if ((tube || settings.start) && !video) {
+      return new Response(null, { status: 404 })
+    }
+
+    // Without a start, a YouTube video's animation is YouTube's own preview, when it has one
+    const thumbnail = video?.start === null && VIDEO_FORMATS.includes(format) ? await preview(video.id) : null
+
+    const { base, contrast, duration, effect, fps, media, motion, path, quality, resolution, scroll, speed, theme, width, height, scale } = {
       ...settings,
       scroll: settings.scroll?.split(";"),
-      duration: parseInt(settings.duration ?? DEFAULT_DURATION, 10),
+      duration: settings.duration ? parseInt(settings.duration, 10) : thumbnail ? undefined : DEFAULT_DURATION,
       fps: settings.fps && parseInt(settings.fps, 10),
       speed: settings.speed && parseInt(settings.speed, 10),
       quality: settings.quality && parseInt(settings.quality, 10),
-      format: settings.format ?? DEFAULT_FORMAT,
-      motion: settings.motion ?? (STILL_FORMATS.includes(settings.format ?? DEFAULT_FORMAT) ? "reduce" : undefined),
-      width: parseInt(settings.width ?? DEFAULT_WIDTH, 10),
-      height: parseInt(settings.height ?? DEFAULT_HEIGHT, 10),
+      motion: settings.motion ?? (STILL_FORMATS.includes(format) ? "reduce" : undefined),
+      width: parseInt(settings.width ?? (thumbnail ? PREVIEW_WIDTH : DEFAULT_WIDTH), 10),
+      height: parseInt(settings.height ?? (thumbnail ? PREVIEW_HEIGHT : DEFAULT_HEIGHT), 10),
       scale: parseInt(settings.scale ?? DEFAULT_SCALE, 10),
       resolution: settings.uhd ? 2160 : settings.resolution && parseInt(settings.resolution, 10),
     }
@@ -347,19 +370,11 @@ export class Browser {
     const zoom = Math.max(output.width / width, output.height / height)
     const shrink = Math.min(zoom, 1)
 
-    // YouTube videos are reached through /youtu.be/<id> and the like, and other sites by naming them first when listed in EXTERNAL_DOMAINS
-    const [, host, rest = "/"] = path.match(/^\/([^/]*)(\/.*)?$/)
-    const domains = (this.env.EXTERNAL_DOMAINS ?? "")
-      .split(",")
-      .map((domain) => domain.trim())
-      .filter((domain) => domain)
-    const tube = YOUTUBE_HOSTS.includes(host)
-    const video = tube ? youtube(rest, settings.start) : null
-    const external = tube || domains.includes(host)
+    // YouTube's own file will do when nothing about it is to change, which needs no browser
+    const asIs = format === "webp" && output.width === PREVIEW_WIDTH && output.height === PREVIEW_HEIGHT
 
-    // Only a YouTube video has somewhere to start from
-    if ((tube || settings.start) && !video) {
-      return new Response(null, { status: 404 })
+    if (thumbnail && asIs && ![duration, effect, fps, quality, speed].some(Boolean)) {
+      return await this.save(key, thumbnail, format)
     }
 
     const params = [
@@ -404,15 +419,17 @@ export class Browser {
         shrink,
         speed,
         theme,
+        thumbnail,
         video,
         width,
         zoom,
       }
 
-      // Recordings take minutes and work the browser hard enough that several at once crash it, so they take turns
+      // Recordings take minutes and work the browser hard enough that several at once crash it, so they take turns.
+      // Converting a preview is quick, so it doesn't wait behind them
       const render = () => this.limit(() => this.attempt(url, options))
 
-      screenshot = await (VIDEO_FORMATS.includes(format) ? this.queue(render) : render())
+      screenshot = await (VIDEO_FORMATS.includes(format) && !thumbnail ? this.queue(render) : render())
 
       // Pass error pages through instead of screenshotting them
       if (screenshot instanceof Response) {
@@ -428,6 +445,11 @@ export class Browser {
       await this.storage.setAlarm(Date.now() + BROWSER_KEEP_ALIVE * 1000)
     }
 
+    return await this.save(key, screenshot, format)
+  }
+
+  // Stores a screenshot and responds with it, which still happens when it can't be stored
+  async save(key, screenshot, format) {
     let saved
 
     try {
@@ -528,12 +550,16 @@ export class Browser {
 
   // Each attempt gets a fresh context, so nothing from a refused one carries over
   async render(url, options) {
-    const { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, speed, theme, video, width, zoom } =
-      options
+    const { contrast, duration, effect, external, format, fps, height, media, motion, output, quality, scroll, shrink, speed, theme, thumbnail } = options
+    const { video, width, zoom } = options
     const context = await this.browser.createBrowserContext()
 
     try {
       const page = await context.newPage()
+
+      if (thumbnail) {
+        return await convert(page, thumbnail, { format, ...output, duration, effect, fps, quality, speed })
+      }
 
       // Only the site itself is sent the Access token, as other hosts like Google Fonts refuse requests carrying it
       if (!external && this.env.CF_ACCESS_CLIENT_ID && this.env.CF_ACCESS_CLIENT_SECRET) {

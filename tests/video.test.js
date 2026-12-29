@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { optimize, prepare, record } from "../src/video.js"
+import { convert, optimize, prepare, record } from "../src/video.js"
 
 vi.mock("../src/clock.browser.js", () => ({ default: "clock-source" }))
 vi.mock("../src/effects.browser.js", () => ({ default: "effects-source" }))
@@ -64,6 +64,8 @@ function createPage(screenshots, result) {
     createCDPSession: vi.fn().mockResolvedValue(session),
     evaluateOnNewDocument: vi.fn().mockResolvedValue(undefined),
     goto: vi.fn().mockResolvedValue(undefined),
+    setRequestInterception: vi.fn().mockResolvedValue(undefined),
+    on: vi.fn(),
     bringToFront: vi.fn().mockResolvedValue(undefined),
     waitForNetworkIdle: vi.fn().mockResolvedValue(undefined),
     evaluate: vi.fn(async (fn, ...args) => (typeof fn === "function" ? fn(...args) : undefined)),
@@ -116,6 +118,38 @@ describe("prepare", () => {
     await prepare(page)
 
     expect(page.evaluateOnNewDocument).toHaveBeenCalledWith("clock-source")
+  })
+})
+
+describe("convert", () => {
+  it("encodes an animated WebP's frames at the size asked for, at 8 frames a second", async () => {
+    const page = createPage([], base64("gif-bytes"))
+    page.window.__encoder.convert = vi.fn()
+
+    const bytes = await convert(page, new TextEncoder().encode("preview"), { format: "gif", width: 320, height: 180 })
+
+    expect(Buffer.from(bytes).toString()).toBe("gif-bytes")
+    expect(page.evaluate).toHaveBeenCalledWith(expect.stringContaining("gifenc-source"))
+    expect(page.window.__encoder.start).toHaveBeenCalledWith({ format: "gif", fps: 8, quality: 80, width: 320, height: 180 })
+    expect(page.window.__encoder.convert).toHaveBeenCalledWith(base64("preview"), { rate: 8 })
+
+    // A secure page, answered without the network
+    const [[, answer]] = page.on.mock.calls
+    const request = { respond: vi.fn() }
+    answer(request)
+
+    expect(request.respond).toHaveBeenCalledWith({ contentType: "text/html", body: "" })
+    expect(page.goto).toHaveBeenCalledWith("https://encoder.invalid/")
+  })
+
+  it("passes on the duration, speed, effect and frame rate, at even MP4 dimensions", async () => {
+    const page = createPage([], base64("mp4-bytes"))
+    page.window.__encoder.convert = vi.fn()
+
+    await convert(page, new Uint8Array(), { format: "mp4", width: 853, height: 481, duration: 6, effect: "crt", fps: 30, quality: 60, speed: 2 })
+
+    expect(page.window.__encoder.start).toHaveBeenCalledWith({ format: "mp4", effect: "crt", fps: 30, quality: 60, width: 852, height: 480 })
+    expect(page.window.__encoder.convert).toHaveBeenCalledWith("", { duration: 6, rate: 16 })
   })
 })
 

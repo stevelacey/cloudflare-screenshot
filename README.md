@@ -119,9 +119,13 @@ Formats ignore options they don't use, like `quality` on a GIF or `duration` on 
 | [![Travels](https://steve.ly/screenshots/theme=dark/travels@480p.webp)](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,scroll=2026;2025;2024,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.webp) |
 | --: | --: | --: |
 
-YouTube videos can be recorded without YouTube's player around them, by their link without the `https://`, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtu.be/_TcEfYlW4PA.webp`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`. They need a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
+YouTube videos work by their link without the `https://`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`.
 
-For a moving thumbnail like the ones YouTube shows when you hover a video, which play 6 seconds at double speed and 8 frames a second, use `screenshots/320x180/duration=3s,fps=8,speed=2x,start=9m51s/youtu.be/JxMjFeuXS3w.webp`. YouTube picks the moment itself, here you pick it with `start`.
+Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, e.g., `screenshots/youtu.be/JxMjFeuXS3w.webp`. It's 2 or 3 seconds long at 8 frames a second and 320x180, and the WebP is YouTube's own file. You can ask for another size (`screenshots/youtu.be/JxMjFeuXS3w@480p.mp4`), and `duration`, `effect`, `fps`, `quality` and `speed` work on it.
+
+With a `start`, or when YouTube has no moving thumbnail for a video, it's recorded without YouTube's player around it, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtu.be/_TcEfYlW4PA.webp`. Recording needs a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
+
+`.png` and `.jpg` are screenshots of the video, of its first frame unless you set a `start`.
 
 For a video card, add tags like these:
 

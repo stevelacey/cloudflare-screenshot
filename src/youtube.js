@@ -1,5 +1,12 @@
 const PLAYER_TIMEOUT = 30 * 1000
 
+// YouTube only puts previews in pages for desktop browsers, and asks visitors from Europe about cookies first without this
+const HEADERS = {
+  "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+  "Accept-Language": "en",
+  Cookie: "SOCS=CAI",
+}
+
 // Seconds from a time like 75s or 1m15s
 function seconds(time) {
   const { hours = 0, minutes = 0, seconds = 0 } = time.match(/^(?:(?<hours>\d+)h)?(?:(?<minutes>\d+)m)?(?:(?<seconds>\d+)s)?$/).groups
@@ -21,7 +28,45 @@ export function youtube(path, time) {
   const start = time ? seconds(time) : null
 
   // The watch page rather than the embed, which YouTube sends no video to from a server
-  return { url: `https://www.youtube.com/watch?v=${id}&t=${start ?? 0}s&hl=en`, start }
+  return { id, url: `https://www.youtube.com/watch?v=${id}&t=${start ?? 0}s&hl=en`, start }
+}
+
+// The preview's address is signed, and only given out in pages listing the video, so this searches for it
+async function search(query, id) {
+  const response = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en`, { headers: HEADERS })
+  const url = (await response.text()).match(new RegExp(`https://i\\.ytimg\\.com/an_webp/${id}/[^"]+`))?.[0]
+
+  // It's inside JSON, which escapes the &s
+  return url?.replaceAll("\\u0026", "&")
+}
+
+async function title(id) {
+  const response = await fetch(`https://www.youtube.com/oembed?format=json&url=https://youtu.be/${id}`, { headers: HEADERS })
+
+  return response.ok ? (await response.json()).title : null
+}
+
+// The moving thumbnail YouTube shows on hover, a 320x180 animated WebP at 8 frames a second, or null when there's none.
+// Searching for the ID doesn't always turn a video up, so its title is searched for too
+export async function preview(id) {
+  try {
+    let url = await search(`"${id}"`, id)
+
+    if (!url) {
+      const name = await title(id)
+
+      url = name && (await search(name, id))
+    }
+
+    const response = url ? await fetch(url, { headers: HEADERS }) : null
+
+    return response?.ok ? new Uint8Array(await response.arrayBuffer()) : null
+  } catch (e) {
+    // Recording the video will do instead
+    console.error(`Failed to find a preview of ${id}: ${e.message}`)
+
+    return null
+  }
 }
 
 // Wait out any ad, then hold the video paused on the start frame, filling the page with everything else hidden. Without

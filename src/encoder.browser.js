@@ -151,6 +151,37 @@ window.__encoder = {
     bitmap.close()
   },
 
+  // Takes its frames from an animated WebP, which plays at rate frames a second and loops to fill a duration
+  async convert(data, { duration, rate }) {
+    const decoder = new ImageDecoder({ data: decode(data), type: "image/webp" })
+
+    // The number of frames isn't known until it's all been read
+    await decoder.completed
+    await decoder.tracks.ready
+
+    const { frameCount } = decoder.tracks.selectedTrack
+    const { width, height } = this.canvas
+
+    this.timing.frames = Math.round((duration ?? frameCount / rate) * this.fps)
+
+    for (let frame = 0; frame < this.timing.frames; frame++) {
+      const { image } = await decoder.decode({ frameIndex: Math.floor((frame * rate) / this.fps) % frameCount })
+      const scale = Math.min(width / image.displayWidth, height / image.displayHeight)
+      const size = [image.displayWidth * scale, image.displayHeight * scale]
+
+      // Black bars where the shapes differ, cleared each time as effects draw over them
+      this.context.fillStyle = "#000"
+      this.context.fillRect(0, 0, width, height)
+      this.context.imageSmoothingQuality = "high"
+      this.context.drawImage(image, (width - size[0]) / 2, (height - size[1]) / 2, ...size)
+      image.close()
+      this.effect?.(this.context, { ...this.timing, frame })
+      await this.emit(1)
+    }
+
+    decoder.close()
+  },
+
   async emit(count) {
     // Whole milliseconds that add up to the true running time. GIFs only count in hundredths of a second
     const step = this.gif ? 10 : 1

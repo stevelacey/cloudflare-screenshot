@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cue, youtube } from "../src/youtube.js"
+import { cue, preview, youtube } from "../src/youtube.js"
 
 describe("youtube", () => {
   it("links to the watch page at the requested second", () => {
@@ -32,6 +32,74 @@ describe("youtube", () => {
     expect(youtube("/_TcEfYlW4PA/more")).toBeNull()
     expect(youtube("/@allin")).toBeNull()
     expect(youtube("/playlist/_TcEfYlW4PA")).toBeNull()
+  })
+})
+
+describe("preview", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const address = "https://i.ytimg.com/an_webp/_TcEfYlW4PA/mqdefault_6s.webp?du=3000\\u0026sqp=abc\\u0026rs=def"
+  const results = `{"other":"https://i.ytimg.com/an_webp/AAAAAAAAAAA/mqdefault_6s.webp?rs=x","movingThumbnailDetails":{"url":"${address}"}}`
+
+  // Answers each request with the next response in line
+  function stubFetch(...responses) {
+    const fetch = vi.fn()
+
+    for (const response of responses) {
+      fetch.mockResolvedValueOnce(response)
+    }
+
+    vi.stubGlobal("fetch", fetch)
+
+    return () => fetch.mock.calls.map(([url]) => url)
+  }
+
+  it("finds the video's own preview in a search for its ID", async () => {
+    const urls = stubFetch(new Response(results), new Response("webp-bytes"))
+
+    const bytes = await preview("_TcEfYlW4PA")
+
+    expect(new TextDecoder().decode(bytes)).toBe("webp-bytes")
+    expect(urls()).toEqual([
+      "https://www.youtube.com/results?search_query=%22_TcEfYlW4PA%22&hl=en",
+      "https://i.ytimg.com/an_webp/_TcEfYlW4PA/mqdefault_6s.webp?du=3000&sqp=abc&rs=def",
+    ])
+  })
+
+  it("searches for the title when the ID doesn't turn it up", async () => {
+    const urls = stubFetch(new Response("{}"), Response.json({ title: "Jensen & friends" }), new Response(results), new Response("webp-bytes"))
+
+    expect(await preview("_TcEfYlW4PA")).not.toBeNull()
+    expect(urls()[2]).toBe("https://www.youtube.com/results?search_query=Jensen%20%26%20friends&hl=en")
+  })
+
+  it("has none when neither search gives one", async () => {
+    stubFetch(new Response("{}"), Response.json({ title: "A title" }), new Response("{}"))
+
+    expect(await preview("_TcEfYlW4PA")).toBeNull()
+  })
+
+  it("has none for a video YouTube won't name", async () => {
+    const urls = stubFetch(new Response("{}"), new Response("Not Found", { status: 404 }))
+
+    expect(await preview("_TcEfYlW4PA")).toBeNull()
+    expect(urls()).toHaveLength(2)
+  })
+
+  it("has none when the file can't be fetched", async () => {
+    stubFetch(new Response(results), new Response(null, { status: 404 }))
+
+    expect(await preview("_TcEfYlW4PA")).toBeNull()
+  })
+
+  it("has none when YouTube can't be reached", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")))
+
+    expect(await preview("_TcEfYlW4PA")).toBeNull()
+    expect(error).toHaveBeenCalledWith("Failed to find a preview of _TcEfYlW4PA: offline")
   })
 })
 

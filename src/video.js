@@ -8,6 +8,9 @@ const CONTAINERS = { moov: 0, trak: 0, mdia: 0, minf: 0, stbl: 0, stsd: 8, avc1:
 
 const FRAME_RATES = { gif: 10, mp4: 30, webp: 15 }
 
+// What YouTube's previews play at
+const PREVIEW_FPS = 8
+
 const QUALITY = 80
 
 const LIBRARIES = { gif: `(function (exports) { ${gifenc} })(window.__gifenc = {})`, mp4: h264 }
@@ -235,21 +238,50 @@ async function capture(page, encoder, { clip, duration, fps, parts, speed }) {
   }
 }
 
-export async function record(page, { format, width, height, duration, clip, effect, fps = FRAME_RATES[format], quality = QUALITY, scroll, speed = 1 }) {
+// Readies a page to encode frames into a video
+async function start(encoder, { format, width, height, ...options }) {
   // H.264 needs even dimensions
   const size = format === "mp4" ? { width: width - (width % 2), height: height - (height % 2) } : { width, height }
 
+  if (LIBRARIES[format]) {
+    await encoder.evaluate(LIBRARIES[format])
+  }
+
+  await encoder.evaluate(effects)
+  await encoder.evaluate(encoderSource)
+
+  await encoder.evaluate((options) => window.__encoder.start(options), { format, ...options, ...size })
+}
+
+async function finish(encoder, format) {
+  const bytes = new Uint8Array(Buffer.from(await encoder.evaluate(() => window.__encoder.finish()), "base64"))
+
+  return format === "mp4" ? optimize(bytes) : bytes
+}
+
+// Makes a video of an animated WebP, resized and with any effect, looping it to fill a longer duration
+export async function convert(page, image, { format, width, height, duration, effect, fps = PREVIEW_FPS, quality = QUALITY, speed = 1 }) {
+  // Chrome only decodes animations in secure contexts, which a blank page isn't, so it's given an https address that's
+  // answered here rather than fetched
+  await page.setRequestInterception(true)
+  page.on("request", (request) => request.respond({ contentType: "text/html", body: "" }))
+  await page.goto("https://encoder.invalid/")
+
+  await start(page, { format, width, height, effect, fps, quality })
+
+  await page.evaluate((data, options) => window.__encoder.convert(data, options), Buffer.from(image).toString("base64"), {
+    duration,
+    rate: PREVIEW_FPS * speed,
+  })
+
+  return await finish(page, format)
+}
+
+export async function record(page, { format, width, height, duration, clip, effect, fps = FRAME_RATES[format], quality = QUALITY, scroll, speed = 1 }) {
   const encoder = await page.browserContext().newPage()
 
   try {
-    if (LIBRARIES[format]) {
-      await encoder.evaluate(LIBRARIES[format])
-    }
-
-    await encoder.evaluate(effects)
-    await encoder.evaluate(encoderSource)
-
-    await encoder.evaluate((options) => window.__encoder.start(options), { effect, format, fps, frames: duration * fps, quality, ...size })
+    await start(encoder, { effect, format, width, height, fps, frames: duration * fps, quality })
 
     // Background tabs stop painting, which stalls screenshots
     await page.bringToFront()
@@ -258,9 +290,7 @@ export async function record(page, { format, width, height, duration, clip, effe
 
     await capture(page, encoder, { clip, duration, fps, parts, speed })
 
-    const bytes = new Uint8Array(Buffer.from(await encoder.evaluate(() => window.__encoder.finish()), "base64"))
-
-    return format === "mp4" ? optimize(bytes) : bytes
+    return await finish(encoder, format)
   } finally {
     await encoder.close()
   }
