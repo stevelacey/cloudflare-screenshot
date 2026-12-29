@@ -18,7 +18,7 @@ const ERROR_TTL = 5 * 60
 // Pages rendering at once, beyond which requests wait their turn, so a burst of them can't starve the browser
 const MAX_PAGES = 3
 const NETWORK_IDLE_TIMEOUT = 5 * 1000
-// The size of YouTube's previews, which videos made from one are unless asked otherwise
+// The size of YouTube's previews, at which its own file is served as it is
 const PREVIEW_WIDTH = 320
 const PREVIEW_HEIGHT = 180
 // How long a still's page must go without asking for an animation frame to count as drawn, and the longest to wait for it
@@ -371,8 +371,8 @@ export class Browser {
       speed: settings.speed && parseInt(settings.speed, 10),
       quality: settings.quality && parseInt(settings.quality, 10),
       motion: settings.motion ?? (STILL_FORMATS.includes(format) ? "reduce" : undefined),
-      width: parseInt(settings.width ?? (thumbnail ? PREVIEW_WIDTH : DEFAULT_WIDTH), 10),
-      height: parseInt(settings.height ?? (thumbnail ? PREVIEW_HEIGHT : DEFAULT_HEIGHT), 10),
+      width: parseInt(settings.width ?? DEFAULT_WIDTH, 10),
+      height: parseInt(settings.height ?? DEFAULT_HEIGHT, 10),
       scale: parseInt(settings.scale ?? DEFAULT_SCALE, 10),
       resolution: settings.uhd ? 2160 : settings.resolution && parseInt(settings.resolution, 10),
     }

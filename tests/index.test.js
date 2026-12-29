@@ -921,7 +921,7 @@ describe("Browser", () => {
     })
 
     it("serves YouTube's own WebP untouched without a browser", async () => {
-      for (const url of ["youtu.be/_TcEfYlW4PA.webp", "320x180/youtube/_TcEfYlW4PA.webp"]) {
+      for (const url of ["320x180/youtu.be/_TcEfYlW4PA.webp", "320x180/youtube/_TcEfYlW4PA.webp"]) {
         const response = await browser.fetch({ url: `https://example.com/screenshots/${url}` })
 
         expect(await response.text()).toBe("preview-bytes")
@@ -929,15 +929,15 @@ describe("Browser", () => {
       }
 
       expect(findPreview).toHaveBeenCalledWith("_TcEfYlW4PA")
-      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA.webp", "preview-bytes")
+      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA-320x180.webp", "preview-bytes")
       expect(puppeteer.launch).not.toHaveBeenCalled()
     })
 
-    it("converts it for other formats, at its own size", async () => {
+    it("converts it for other formats, at the usual size", async () => {
       const response = await browser.fetch({ url: "https://example.com/screenshots/youtu.be/_TcEfYlW4PA.gif" })
 
       expect(await response.text()).toBe("converted-bytes")
-      expect(convert).toHaveBeenCalledWith(instance.page, "preview-bytes", { format: "gif", width: 320, height: 180 })
+      expect(convert).toHaveBeenCalledWith(instance.page, "preview-bytes", { format: "gif", width: 1280, height: 720 })
       expect(instance.page.goto).not.toHaveBeenCalled()
       expect(record).not.toHaveBeenCalled()
     })
@@ -947,7 +947,7 @@ describe("Browser", () => {
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", { format: "mp4", width: 854, height: 480 })
 
-      await browser.fetch({ url: "https://example.com/screenshots/youtu.be/_TcEfYlW4PA@2x.webp" })
+      await browser.fetch({ url: "https://example.com/screenshots/320x180/youtu.be/_TcEfYlW4PA@2x.webp" })
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", { format: "webp", width: 640, height: 360 })
 
@@ -955,8 +955,8 @@ describe("Browser", () => {
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", {
         format: "webp",
-        width: 320,
-        height: 180,
+        width: 1280,
+        height: 720,
         duration: 6,
         effect: "crt",
       })

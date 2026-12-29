@@ -124,7 +124,7 @@ YouTube is off until you list channels in `YOUTUBE_CHANNELS`, and only videos fr
 
 Videos work by their link without the `https://`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`.
 
-Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, e.g., `screenshots/youtu.be/JxMjFeuXS3w.webp`. It's 2 or 3 seconds long at 8 frames a second and 320x180, and the WebP is YouTube's own file. You can ask for another size (`screenshots/youtu.be/JxMjFeuXS3w@480p.mp4`), and `duration`, `effect`, `fps`, `quality` and `speed` work on it.
+Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, at the usual size unless you ask for another. It's 2 or 3 seconds long at 8 frames a second. YouTube makes them at 320x180, so ask for that to get YouTube's own WebP, the sharpest and quickest: `screenshots/320x180/youtu.be/JxMjFeuXS3w.webp`. `duration`, `effect`, `fps`, `quality` and `speed` work on it.
 
 With a `start`, or when YouTube has no moving thumbnail for a video, it's recorded without YouTube's player around it, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtu.be/_TcEfYlW4PA.webp`. Recording needs a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
 
