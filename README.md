@@ -65,6 +65,7 @@ Environment variables
 | `EXTERNAL_DOMAINS` | `example.org,news.example.net` | Other sites to allow, requested like `screenshots/example.org/some/page.png`; they're never sent `QUERY_PARAMS` or your Cloudflare Access credentials |
 | `PURGE_TOKEN` | | A secret that lets you delete stored screenshots, see [Purging](#purging) |
 | `QUERY_PARAMS` | `dark=on` | Query params appended to every webserver request, to toggle behaviors for screenshots |
+| `YOUTUBE_CHANNELS` | `@example,@another` | YouTube channels to allow videos from, see [Videos](#videos) |
 
 
 Purging
@@ -119,7 +120,9 @@ Formats ignore options they don't use, like `quality` on a GIF or `duration` on 
 | [![Travels](https://steve.ly/screenshots/theme=dark/travels@480p.webp)](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,theme=dark/travels@480p.webp) | [![Travels](https://steve.ly/screenshots/duration=10s,quality=50,scroll=2026;2025;2024,theme=dark/travels@480p.webp)](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [📄 HTML](https://steve.ly/travels?dark=on) [🎬 MP4](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.mp4) [🖼️ WebP](https://steve.ly/screenshots/duration=10s,scroll=2026;2025;2024,theme=dark/travels@480p.webp) |
 | --: | --: | --: |
 
-YouTube videos work by their link without the `https://`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`.
+YouTube is off until you list channels in `YOUTUBE_CHANNELS`, and only videos from those channels work. List them by handle, with or without the `@`, or by the `UC…` ID for a channel without a handle. Other videos get a 404, as do private videos and ones with embedding turned off.
+
+Videos work by their link without the `https://`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`.
 
 Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, e.g., `screenshots/youtu.be/JxMjFeuXS3w.webp`. It's 2 or 3 seconds long at 8 frames a second and 320x180, and the WebP is YouTube's own file. You can ask for another size (`screenshots/youtu.be/JxMjFeuXS3w@480p.mp4`), and `duration`, `effect`, `fps`, `quality` and `speed` work on it.
 

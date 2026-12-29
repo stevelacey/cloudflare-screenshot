@@ -1,8 +1,8 @@
 import puppeteer from "@cloudflare/puppeteer"
-import { regexMerge } from "./support"
+import { list, regexMerge } from "./support"
 import throttle from "./throttle.browser.js"
 import { convert, prepare, record } from "./video"
-import { cue, preview, YOUTUBE_HOSTS, youtube } from "./youtube"
+import { allowed, cue, preview, YOUTUBE_HOSTS, youtube } from "./youtube"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
 const BROWSER_IDLE_LIMIT = 10 * 60 * 1000
@@ -152,6 +152,13 @@ function settingsFor(url) {
   return settings
 }
 
+// The site a path names first, like youtu.be in /youtu.be/<id>, and the path on it
+function splitPath(path) {
+  const [, host, rest = "/"] = path.match(/^\/([^/]*)(\/.*)?$/)
+
+  return { host, rest }
+}
+
 // A YouTube video's URL without a start holds its preview, and one with a start a recording from there, stored apart
 function cacheKey({
   base,
@@ -256,6 +263,18 @@ export default {
       return await purge(request, env, settings)
     }
 
+    // YouTube is only for videos from the YOUTUBE_CHANNELS. Checked before looking in storage, so that stored copies of
+    // other videos aren't served, and only paths naming a video get that far, as storage keys add options to the path
+    const { host, rest } = splitPath(settings.path)
+
+    if (YOUTUBE_HOSTS.includes(host)) {
+      const video = youtube(rest)
+
+      if (!video || !(await allowed(video.id, env.YOUTUBE_CHANNELS))) {
+        return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } })
+      }
+    }
+
     // Check R2 bucket for existing screenshot
     const existing = await env.SCREENSHOTS.get(cacheKey(settings))
 
@@ -330,11 +349,8 @@ export class Browser {
     const format = settings.format ?? DEFAULT_FORMAT
 
     // YouTube videos are reached through /youtu.be/<id> and the like, and other sites by naming them first when listed in EXTERNAL_DOMAINS
-    const [, host, rest = "/"] = settings.path.match(/^\/([^/]*)(\/.*)?$/)
-    const domains = (this.env.EXTERNAL_DOMAINS ?? "")
-      .split(",")
-      .map((domain) => domain.trim())
-      .filter((domain) => domain)
+    const { host, rest } = splitPath(settings.path)
+    const domains = list(this.env.EXTERNAL_DOMAINS)
     const tube = YOUTUBE_HOSTS.includes(host)
     const video = tube ? youtube(rest, settings.start) : null
     const external = tube || domains.includes(host)

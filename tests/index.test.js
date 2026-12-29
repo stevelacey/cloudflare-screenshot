@@ -2,7 +2,7 @@ import puppeteer from "@cloudflare/puppeteer"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import worker, { Browser } from "../src/index.js"
 import { convert, prepare, record } from "../src/video.js"
-import { cue, preview as findPreview } from "../src/youtube.js"
+import { allowed, cue, preview as findPreview } from "../src/youtube.js"
 
 vi.mock("@cloudflare/puppeteer", () => ({
   default: { connect: vi.fn(), launch: vi.fn() },
@@ -12,6 +12,7 @@ vi.mock("../src/throttle.browser.js", () => ({ default: "throttle-source" }))
 
 vi.mock("../src/youtube.js", async (importOriginal) => ({
   ...(await importOriginal()),
+  allowed: vi.fn().mockResolvedValue(true),
   cue: vi.fn().mockResolvedValue(undefined),
   preview: vi.fn().mockResolvedValue(null),
 }))
@@ -552,6 +553,77 @@ describe("worker.fetch", () => {
       }
 
       expect(env.SCREENSHOTS.delete).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("YouTube", () => {
+    const forms = [
+      "youtu.be/_TcEfYlW4PA",
+      "youtube/_TcEfYlW4PA.webp",
+      "youtube.com/watch/_TcEfYlW4PA.mp4",
+      "www.youtube.com/shorts/_TcEfYlW4PA@480p.gif",
+      "m.youtube.com/live/_TcEfYlW4PA.png?x=1",
+      "320x180/duration=3s,start=1m/youtube.com/embed/_TcEfYlW4PA.webp",
+      "foo/screenshots/youtu.be/_TcEfYlW4PA.webp",
+    ]
+
+    it("gives nothing for a video that isn't allowed, not even a stored copy", async () => {
+      vi.mocked(allowed).mockResolvedValue(false)
+      env.YOUTUBE_CHANNELS = "@ValleySignal"
+      env.SCREENSHOTS.get.mockResolvedValue({ body: "stored", httpEtag: '"abc"' })
+
+      for (const form of forms) {
+        const response = await worker.fetch(preview(`https://example.com/screenshots/${form}`), env, ctx)
+
+        expect(response.status).toBe(404)
+        expect(response.headers.get("Cache-Control")).toBe("no-store")
+      }
+
+      expect(allowed).toHaveBeenCalledTimes(forms.length)
+      expect(allowed).toHaveBeenLastCalledWith("_TcEfYlW4PA", "@ValleySignal")
+      expect(env.SCREENSHOTS.get).not.toHaveBeenCalled()
+      expect(env.stub.fetch).not.toHaveBeenCalled()
+      expect(caches.default.put).not.toHaveBeenCalled()
+      vi.mocked(allowed).mockResolvedValue(true)
+    })
+
+    it("serves stored copies of allowed videos", async () => {
+      env.SCREENSHOTS.get.mockResolvedValue({ body: "stored", httpEtag: '"abc"' })
+
+      const response = await worker.fetch(preview("https://example.com/screenshots/youtu.be/_TcEfYlW4PA.webp"), env, ctx)
+
+      expect(await response.text()).toBe("stored")
+    })
+
+    it("gives nothing for a path without a video, which storage could mistake for one with options", async () => {
+      vi.mocked(allowed).mockClear()
+      env.SCREENSHOTS.get.mockResolvedValue({ body: "stored", httpEtag: '"abc"' })
+
+      for (const path of ["youtube", "youtube/_TcEfYlW4PA-5s.mp4", "youtu.be/_TcEfYlW4PA-320x180"]) {
+        const response = await worker.fetch(preview(`https://example.com/screenshots/${path}`), env, ctx)
+
+        expect(response.status).toBe(404)
+      }
+
+      expect(allowed).not.toHaveBeenCalled()
+      expect(env.SCREENSHOTS.get).not.toHaveBeenCalled()
+    })
+
+    it("has no videos without YOUTUBE_CHANNELS, and asks YouTube nothing", async () => {
+      const real = await vi.importActual("../src/youtube.js")
+      vi.mocked(allowed).mockImplementation(real.allowed)
+      vi.stubGlobal("fetch", vi.fn())
+
+      for (const form of forms) {
+        const response = await worker.fetch(preview(`https://example.com/screenshots/${form}`), env, ctx)
+
+        expect(response.status).toBe(404)
+      }
+
+      expect(fetch).not.toHaveBeenCalled()
+      expect(env.stub.fetch).not.toHaveBeenCalled()
+      vi.mocked(allowed).mockReset().mockResolvedValue(true)
+      vi.unstubAllGlobals()
     })
   })
 })

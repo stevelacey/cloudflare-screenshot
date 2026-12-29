@@ -1,3 +1,7 @@
+import { list } from "./support"
+
+// A video never changes channel, so there's no need to ask about it every time
+const DETAILS_TTL = 24 * 60 * 60
 const PLAYER_TIMEOUT = 30 * 1000
 
 // YouTube only puts previews in pages for desktop browsers, and asks visitors from Europe about cookies first without this
@@ -40,10 +44,54 @@ async function search(query, id) {
   return url?.replaceAll("\\u0026", "&")
 }
 
-async function title(id) {
-  const response = await fetch(`https://www.youtube.com/oembed?format=json&url=https://youtu.be/${id}`, { headers: HEADERS })
+// A video's title and channel URL, or null when YouTube won't say, as for private videos and ones that can't be embedded
+async function details(id) {
+  const url = `https://www.youtube.com/oembed?format=json&url=https://youtu.be/${id}`
+  const cached = await caches.default.match(url)
 
-  return response.ok ? (await response.json()).title : null
+  if (cached) {
+    return await cached.json()
+  }
+
+  const response = await fetch(url, { headers: HEADERS })
+
+  if (!response.ok) {
+    return null
+  }
+
+  const { author_url, title } = await response.json()
+  const found = { author_url, title }
+
+  await caches.default.put(url, Response.json(found, { headers: { "Cache-Control": `public, max-age=${DETAILS_TTL}` } }))
+
+  return found
+}
+
+// Whether a video is from one of the YOUTUBE_CHANNELS, listed by handle, or by ID for a channel without one. Nothing is
+// when none are listed, or when YouTube can't be asked
+export async function allowed(id, setting) {
+  const channels = list(setting?.replaceAll("@", "").toLowerCase())
+
+  if (!channels.length) {
+    return false
+  }
+
+  try {
+    const channel = (await details(id))?.author_url
+
+    if (!channel) {
+      return false
+    }
+
+    const path = decodeURIComponent(new URL(channel).pathname).toLowerCase()
+
+    // An ID only matches a channel's ID, so that no one can get in by taking it as their handle
+    return channels.some((entry) => path === (/^uc[\w-]{22}$/.test(entry) ? `/channel/${entry}` : `/@${entry}`))
+  } catch (e) {
+    console.error(`Failed to find the channel of ${id}: ${e.message}`)
+
+    return false
+  }
 }
 
 // The moving thumbnail YouTube shows on hover, a 320x180 animated WebP at 8 frames a second, or null when there's none.
@@ -53,7 +101,7 @@ export async function preview(id) {
     let url = await search(`"${id}"`, id)
 
     if (!url) {
-      const name = await title(id)
+      const name = (await details(id))?.title
 
       url = name && (await search(name, id))
     }

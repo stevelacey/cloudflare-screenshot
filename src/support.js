@@ -43,3 +43,10 @@ export const regexMerge = (...args) => {
     opts.flags === null ? [...new Set(flags)].join("") : opts.flags,
   )
 }
+
+// The entries of a comma-separated setting, like EXTERNAL_DOMAINS
+export const list = (setting) =>
+  (setting ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry)
