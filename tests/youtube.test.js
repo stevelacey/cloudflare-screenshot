@@ -243,7 +243,7 @@ describe("cue", () => {
       states: [{}, { video: { readyState: 4, currentTime: 1 }, advert: true }, { video: { readyState: 4, currentTime: 2 } }],
     })
 
-    const cued = cue(page, 72)
+    const cued = cue(page, { id: "_TcEfYlW4PA", start: 72 })
     await vi.advanceTimersByTimeAsync(300)
     await cued
 
@@ -253,26 +253,31 @@ describe("cue", () => {
     expect(body.append).toHaveBeenCalledWith(video)
   })
 
-  it("starts 10% of the way in without a start", async () => {
-    const { video, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: 600 } }] })
+  it("loads the video again 10% of the way in without a start", async () => {
+    const { video, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: 605 } }] })
+    page.goto = vi.fn()
 
-    await cue(page, null)
+    await cue(page, { id: "_TcEfYlW4PA", start: null })
 
+    expect(page.goto).toHaveBeenCalledWith("https://www.youtube.com/watch?v=_TcEfYlW4PA&t=60s&hl=en", { waitUntil: "domcontentloaded" })
     expect(video.currentTime).toBe(60)
+    expect(video.pause).toHaveBeenCalledTimes(1)
   })
 
-  it("starts a live stream from the beginning, as it has no length", async () => {
-    const { video, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: Number.POSITIVE_INFINITY } }] })
+  it("holds a live stream where it is, as it has no length", async () => {
+    const { video, body, page } = createPlayer({ states: [{ video: { readyState: 4, currentTime: 1, duration: Number.POSITIVE_INFINITY } }] })
 
-    await cue(page, null)
+    await cue(page, { id: "_TcEfYlW4PA", start: null })
 
-    expect(video.currentTime).toBe(0)
+    expect(video.pause).toHaveBeenCalled()
+    expect(video.addEventListener).not.toHaveBeenCalled()
+    expect(body.append).toHaveBeenCalledWith(video)
   })
 
   it("reports the player's refusal as worth another attempt", async () => {
     const { page } = createPlayer({ error: "An error occurred", states: [{}] })
 
-    const error = await cue(page, 0).catch((error) => error)
+    const error = await cue(page, { id: "_TcEfYlW4PA", start: 0 }).catch((error) => error)
 
     expect(error.message).toBe("YouTube: An error occurred")
     expect(error.retry).toBe(true)
@@ -282,7 +287,7 @@ describe("cue", () => {
     vi.useFakeTimers()
     const { page } = createPlayer({ states: [{ video: { readyState: 1, currentTime: 0 } }] })
 
-    const cued = cue(page, 0).catch((error) => error)
+    const cued = cue(page, { id: "_TcEfYlW4PA", start: 0 }).catch((error) => error)
     await vi.advanceTimersByTimeAsync(31 * 1000)
     const error = await cued
 

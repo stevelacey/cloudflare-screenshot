@@ -119,8 +119,8 @@ export async function preview(id) {
 
 // Wait out any ad, then hold the video paused on the start frame, filling the page with everything else hidden. Without
 // a start, that's 10% of the way in, past any intro
-export async function cue(page, start) {
-  const refusal = await page.evaluate(
+export async function cue(page, { id, start }) {
+  const result = await page.evaluate(
     async (start, timeout) => {
       const deadline = performance.now() + timeout
 
@@ -137,10 +137,17 @@ export async function cue(page, start) {
         }
 
         if (video && !advert && video.readyState >= 3 && video.currentTime > 0) {
+          // A live stream has no length to take a tenth of, so it's held wherever it is
+          if (start === null && Number.isFinite(video.duration)) {
+            return Math.floor(video.duration / 10)
+          }
+
           video.pause()
-          // A live stream has no length to take a tenth of
-          video.currentTime = start ?? (Number.isFinite(video.duration) ? video.duration / 10 : 0)
-          await new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }))
+
+          if (start !== null) {
+            video.currentTime = start
+            await new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }))
+          }
 
           break
         }
@@ -166,8 +173,17 @@ export async function cue(page, start) {
     PLAYER_TIMEOUT,
   )
 
+  // YouTube's player never fetches a seek past what it has buffered, so the page is loaded again from 10% in
+  if (typeof result === "number") {
+    const later = youtube(`/${id}`, `${result}s`)
+
+    await page.goto(later.url, { waitUntil: "domcontentloaded" })
+
+    return await cue(page, later)
+  }
+
   // YouTube turns away some requests from data centres at random, so another attempt may well get through
-  if (refusal) {
-    throw Object.assign(new Error(`YouTube: ${refusal}`), { retry: true })
+  if (result) {
+    throw Object.assign(new Error(`YouTube: ${result}`), { retry: true })
   }
 }

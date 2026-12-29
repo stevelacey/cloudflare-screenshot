@@ -628,7 +628,7 @@ export class Browser {
       // WebGL without a GPU never reaches, and capture anyway if a page keeps polling, e.g. a Turnstile widget
       if (video) {
         // A still without a start is of the first frame, while a recording picks its own
-        await cue(page, video.start ?? (VIDEO_FORMATS.includes(format) ? null : 0))
+        await cue(page, { id: video.id, start: video.start ?? (VIDEO_FORMATS.includes(format) ? null : 0) })
       } else {
         await page.waitForNetworkIdle({ timeout: NETWORK_IDLE_TIMEOUT }).catch(timedOut)
 

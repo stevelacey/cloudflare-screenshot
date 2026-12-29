@@ -896,7 +896,7 @@ describe("Browser", () => {
     expect(instance.page.goto).toHaveBeenCalledWith("https://www.youtube.com/watch?v=_TcEfYlW4PA&t=72s&hl=en", {
       waitUntil: "domcontentloaded",
     })
-    expect(cue).toHaveBeenCalledWith(instance.page, 72)
+    expect(cue).toHaveBeenCalledWith(instance.page, { id: "_TcEfYlW4PA", start: 72 })
     expect(instance.page.waitForNetworkIdle).not.toHaveBeenCalled()
     expect(record).toHaveBeenCalledWith(instance.page, { format: "webp", width: 320, height: 180, duration: 3 })
     expect(await response.text()).toBe("webp-bytes")
@@ -905,11 +905,11 @@ describe("Browser", () => {
   it("cues a YouTube still to the first frame, and leaves a recording to pick its start", async () => {
     await browser.fetch({ url: "https://example.com/screenshots/youtube/_TcEfYlW4PA.jpg" })
 
-    expect(cue).toHaveBeenLastCalledWith(instance.page, 0)
+    expect(cue).toHaveBeenLastCalledWith(instance.page, { id: "_TcEfYlW4PA", start: 0 })
 
     await browser.fetch({ url: "https://example.com/screenshots/youtube/_TcEfYlW4PA.mp4" })
 
-    expect(cue).toHaveBeenLastCalledWith(instance.page, null)
+    expect(cue).toHaveBeenLastCalledWith(instance.page, { id: "_TcEfYlW4PA", start: null })
   })
 
   describe("YouTube previews", () => {
