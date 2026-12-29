@@ -99,7 +99,7 @@ Videos
 
 Request `.mp4`, `.webp` or `.gif` to record the page, e.g., `screenshots/path/to/something.mp4`. Recording starts once the page has loaded, so loop any animations you want to capture. MP4s are H.264; animated WebPs and GIFs are much larger, so keep those small.
 
-Append a resolution to the filename to set the video's size, from `@240p`, `@360p`, `@480p`, `@720p`, `@1080p`, `@1440p` or `@4k`, e.g., `screenshots/path/to/something@480p.mp4`. The page is laid out at its usual size and the width follows its shape, so `@480p` of a 1280x720 page is 854x480.
+Append a resolution to the filename to set the video's size, from `@180p`, `@240p`, `@360p`, `@480p`, `@720p`, `@1080p`, `@1440p` or `@4k`, e.g., `screenshots/path/to/something@480p.mp4`. The page is laid out at its usual size and the width follows its shape, so `@480p` of a 1280x720 page is 854x480.
 
 Videos take more options, alongside the media ones above, e.g., `screenshots/1024x768/duration=10s,scroll=features;pricing/path/to/something.mp4`:
 
@@ -124,7 +124,7 @@ YouTube is off until you list channels in `YOUTUBE_CHANNELS`, and only videos fr
 
 Videos work by their link without the `https://`. Links to `youtube.com/watch/<id>`, `/shorts/<id>`, `/embed/<id>` and `/live/<id>` work too, and so does `youtube/<id>`.
 
-Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, at the usual size unless you ask for another. It's 2 or 3 seconds long at 8 frames a second. YouTube makes them at 320x180, so ask for that to get YouTube's own WebP, the sharpest and quickest: `screenshots/320x180/youtu.be/JxMjFeuXS3w.webp`. `duration`, `effect`, `fps`, `quality` and `speed` work on it.
+Without a `start`, `.webp`, `.gif` and `.mp4` give you the moving thumbnail YouTube shows when you hover a video, at the usual size unless you ask for another. It's 2 or 3 seconds long at 8 frames a second. YouTube makes them at 320x180, so ask for that with `@180p` to get YouTube's own WebP, the sharpest and quickest: `screenshots/youtu.be/JxMjFeuXS3w@180p.webp`. `duration`, `effect`, `fps`, `quality` and `speed` work on it.
 
 With a `start`, or when YouTube has no moving thumbnail for a video, it's recorded without YouTube's player around it, e.g., `screenshots/320x180/duration=3s,start=1m15s/youtu.be/_TcEfYlW4PA.webp`. Recording needs a browser of your own (see `BROWSER_URL`), as YouTube turns away most requests from Cloudflare.
 

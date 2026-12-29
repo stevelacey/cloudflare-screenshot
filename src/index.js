@@ -49,7 +49,7 @@ const URL_PATTERN = regexMerge(
   /(?:\/(?<width>[0-9]+)x(?<height>[0-9]+))?/,
   /(?:\/(?<options>[a-z-]+=[\w.;-]+(?:,[a-z-]+=[\w.;-]+)*))?/,
   /(?<path>\/.*?)/,
-  /(?:@(?:(?<scale>[2-4])x|(?<resolution>240|360|480|720|1080|1440|2160)p|(?<uhd>4k)))?/,
+  /(?:@(?:(?<scale>[2-4])x|(?<resolution>180|240|360|480|720|1080|1440|2160)p|(?<uhd>4k)))?/,
   /(?:\.(?<format>(gif|jpg|mp4|pdf|png|webp)))?/,
   /(?<query>\?.*)?$/,
 )

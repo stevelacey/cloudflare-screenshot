@@ -836,7 +836,7 @@ describe("Browser", () => {
   it("gives each resolution its standard size", async () => {
     const sizes = {}
 
-    for (const resolution of ["240p", "360p", "480p", "720p", "1080p", "1440p", "2160p", "4k"]) {
+    for (const resolution of ["180p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p", "4k"]) {
       vi.mocked(record).mockClear()
       await browser.fetch({ url: `https://example.com/screenshot/foo/${resolution}@${resolution}.mp4` })
 
@@ -846,6 +846,7 @@ describe("Browser", () => {
     }
 
     expect(sizes).toEqual({
+      "180p": "320x180",
       "240p": "426x240",
       "360p": "640x360",
       "480p": "854x480",
@@ -921,7 +922,7 @@ describe("Browser", () => {
     })
 
     it("serves YouTube's own WebP untouched without a browser", async () => {
-      for (const url of ["320x180/youtu.be/_TcEfYlW4PA.webp", "320x180/youtube/_TcEfYlW4PA.webp"]) {
+      for (const url of ["320x180/youtu.be/_TcEfYlW4PA.webp", "youtu.be/_TcEfYlW4PA@180p.webp"]) {
         const response = await browser.fetch({ url: `https://example.com/screenshots/${url}` })
 
         expect(await response.text()).toBe("preview-bytes")
