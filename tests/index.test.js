@@ -852,6 +852,14 @@ describe("Browser", () => {
     error.mockRestore()
   })
 
+  it("records YouTube videos named by YouTube's own links", async () => {
+    for (const link of ["youtu.be/_TcEfYlW4PA", "youtube.com/shorts/_TcEfYlW4PA", "www.youtube.com/watch/_TcEfYlW4PA"]) {
+      await browser.fetch({ url: `https://example.com/screenshots/start=1m15s/${link}` })
+    }
+
+    expect(instance.page.goto.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("https://www.youtube.com/watch?v=_TcEfYlW4PA&t=75s&hl=en"))
+  })
+
   it("returns a 404 for a YouTube path without a video", async () => {
     const response = await browser.fetch({ url: "https://example.com/screenshots/youtube/@allin" })
 

@@ -20,11 +20,18 @@ describe("youtube", () => {
     expect(youtube("/_TcEfYlW4PA").start).toBe(0)
   })
 
+  it("finds the video under the paths YouTube links to it by", () => {
+    for (const path of ["/watch/_TcEfYlW4PA", "/shorts/_TcEfYlW4PA", "/embed/_TcEfYlW4PA", "/live/_TcEfYlW4PA"]) {
+      expect(youtube(path).url).toBe("https://www.youtube.com/watch?v=_TcEfYlW4PA&t=0s&hl=en")
+    }
+  })
+
   it("ignores paths without a video", () => {
     expect(youtube("/")).toBeNull()
     expect(youtube("/too-short")).toBeNull()
     expect(youtube("/_TcEfYlW4PA/more")).toBeNull()
     expect(youtube("/@allin")).toBeNull()
+    expect(youtube("/playlist/_TcEfYlW4PA")).toBeNull()
   })
 })
 

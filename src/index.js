@@ -2,7 +2,7 @@ import puppeteer from "@cloudflare/puppeteer"
 import { regexMerge } from "./support"
 import throttle from "./throttle.browser.js"
 import { prepare, record } from "./video"
-import { cue, youtube } from "./youtube"
+import { cue, YOUTUBE_HOSTS, youtube } from "./youtube"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
 const BROWSER_IDLE_LIMIT = 10 * 60 * 1000
@@ -347,17 +347,18 @@ export class Browser {
     const zoom = Math.max(output.width / width, output.height / height)
     const shrink = Math.min(zoom, 1)
 
-    // YouTube videos are reached through /youtube/<id>, and other sites by naming them first when listed in EXTERNAL_DOMAINS
+    // YouTube videos are reached through /youtu.be/<id> and the like, and other sites by naming them first when listed in EXTERNAL_DOMAINS
     const [, host, rest = "/"] = path.match(/^\/([^/]*)(\/.*)?$/)
     const domains = (this.env.EXTERNAL_DOMAINS ?? "")
       .split(",")
       .map((domain) => domain.trim())
       .filter((domain) => domain)
-    const video = host === "youtube" ? youtube(rest, settings.start) : null
-    const external = host === "youtube" || domains.includes(host)
+    const tube = YOUTUBE_HOSTS.includes(host)
+    const video = tube ? youtube(rest, settings.start) : null
+    const external = tube || domains.includes(host)
 
     // Only a YouTube video has somewhere to start from
-    if ((host === "youtube" || settings.start) && !video) {
+    if ((tube || settings.start) && !video) {
       return new Response(null, { status: 404 })
     }
 

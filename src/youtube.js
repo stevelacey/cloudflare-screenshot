@@ -7,8 +7,12 @@ function seconds(time) {
   return hours * 3600 + minutes * 60 + Number(seconds)
 }
 
+// The sites a YouTube video can be named by, e.g. youtu.be/<id> as YouTube's share button gives it
+export const YOUTUBE_HOSTS = ["youtube", "youtu.be", "youtube.com", "www.youtube.com", "m.youtube.com"]
+
+// A video's ID, bare or under the paths YouTube links to it by, e.g. /shorts/<id>
 export function youtube(path, time) {
-  const id = path.match(/^\/([\w-]{11})$/)?.[1]
+  const id = path.match(/^\/(?:(?:watch|shorts|embed|live)\/)?([\w-]{11})$/)?.[1]
 
   if (!id) {
     return null
