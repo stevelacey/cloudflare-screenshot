@@ -2,7 +2,7 @@ import puppeteer from "@cloudflare/puppeteer"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import worker, { Browser } from "../src/index.js"
 import { convert, prepare, record } from "../src/video.js"
-import { allowed, cue, preview as findPreview } from "../src/youtube.js"
+import { allowed, cue, preview as findPreview, picture, poster } from "../src/youtube.js"
 
 vi.mock("@cloudflare/puppeteer", () => ({
   default: { connect: vi.fn(), launch: vi.fn() },
@@ -14,6 +14,8 @@ vi.mock("../src/youtube.js", async (importOriginal) => ({
   ...(await importOriginal()),
   allowed: vi.fn().mockResolvedValue(true),
   cue: vi.fn().mockResolvedValue(undefined),
+  picture: vi.fn(),
+  poster: vi.fn().mockResolvedValue("drawn-bytes"),
   preview: vi.fn().mockResolvedValue(null),
 }))
 
@@ -358,6 +360,24 @@ describe("worker.fetch", () => {
     expect(await unknown.text()).toBe("Unknown option: colorscheme")
     expect(unknown.headers.get("Content-Type")).toBe("text/plain")
     expect(await invalid.text()).toBe("Invalid duration: 60s")
+  })
+
+  it("returns a 400 for a source on anything but a YouTube video", async () => {
+    for (const rest of ["source=thumbnail/foo/bar.png", "source=video/foo/bar.mp4", "source=thumbnail/foo/bar.pdf"]) {
+      const response = await worker.fetch(preview(`https://example.com/screenshot/${rest}`), env, ctx)
+
+      expect(response.status).toBe(400)
+      expect(await response.text()).toMatch(/^Invalid source: (video|thumbnail) is only for YouTube videos$/)
+    }
+  })
+
+  it("doesn't remember a missing thumbnail", async () => {
+    env.stub.fetch.mockResolvedValue(new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }))
+
+    const response = await worker.fetch(preview("https://example.com/screenshot/source=thumbnail/youtu.be/_TcEfYlW4PA.webp"), env, ctx)
+
+    expect(response.headers.get("Cache-Control")).toBe("no-store")
+    expect(caches.default.put).not.toHaveBeenCalled()
   })
 
   it("still returns a 400 for invalid options the format doesn't use", async () => {
@@ -912,9 +932,13 @@ describe("Browser", () => {
     expect(cue).toHaveBeenLastCalledWith(instance.page, { id: "_TcEfYlW4PA", start: null })
   })
 
-  describe("YouTube previews", () => {
+  describe("YouTube thumbnails", () => {
+    const url = (rest) => ({ url: `https://example.com/screenshots/${rest}` })
+    const thumbnail = (file, options = "") => url(`source=thumbnail${options}/youtu.be/_TcEfYlW4PA${file}`)
+
     beforeEach(() => {
       vi.mocked(findPreview).mockResolvedValue("preview-bytes")
+      vi.mocked(picture).mockResolvedValue({ image: "picture-bytes", full: true })
     })
 
     afterEach(() => {
@@ -922,20 +946,20 @@ describe("Browser", () => {
     })
 
     it("serves YouTube's own WebP untouched without a browser", async () => {
-      for (const url of ["320x180/youtu.be/_TcEfYlW4PA.webp", "youtu.be/_TcEfYlW4PA@180p.webp"]) {
-        const response = await browser.fetch({ url: `https://example.com/screenshots/${url}` })
+      for (const request of [url("320x180/source=thumbnail/youtu.be/_TcEfYlW4PA.webp"), thumbnail("@180p.webp")]) {
+        const response = await browser.fetch(request)
 
         expect(await response.text()).toBe("preview-bytes")
         expect(response.headers.get("Content-Type")).toBe("image/webp")
       }
 
       expect(findPreview).toHaveBeenCalledWith("_TcEfYlW4PA")
-      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA-320x180.webp", "preview-bytes")
+      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA-thumbnail-320x180.webp", "preview-bytes")
       expect(puppeteer.launch).not.toHaveBeenCalled()
     })
 
     it("converts it for other formats, at the usual size", async () => {
-      const response = await browser.fetch({ url: "https://example.com/screenshots/youtu.be/_TcEfYlW4PA.gif" })
+      const response = await browser.fetch(thumbnail(".gif"))
 
       expect(await response.text()).toBe("converted-bytes")
       expect(convert).toHaveBeenCalledWith(instance.page, "preview-bytes", { format: "gif", width: 1280, height: 720 })
@@ -944,15 +968,11 @@ describe("Browser", () => {
     })
 
     it("converts it for another size, or with anything changed", async () => {
-      await browser.fetch({ url: "https://example.com/screenshots/youtu.be/_TcEfYlW4PA@480p.mp4" })
+      await browser.fetch(thumbnail("@480p.mp4"))
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", { format: "mp4", width: 854, height: 480 })
 
-      await browser.fetch({ url: "https://example.com/screenshots/320x180/youtu.be/_TcEfYlW4PA@2x.webp" })
-
-      expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", { format: "webp", width: 640, height: 360 })
-
-      await browser.fetch({ url: "https://example.com/screenshots/duration=6s,effect=crt/youtu.be/_TcEfYlW4PA.webp" })
+      await browser.fetch(thumbnail(".webp", ",duration=6s,effect=crt"))
 
       expect(convert).toHaveBeenLastCalledWith(instance.page, "preview-bytes", {
         format: "webp",
@@ -963,17 +983,65 @@ describe("Browser", () => {
       })
     })
 
-    it("records instead with a start", async () => {
-      await browser.fetch({ url: "https://example.com/screenshots/start=0s/youtu.be/_TcEfYlW4PA.webp" })
+    it("ignores options that only change a page or a recording", async () => {
+      await browser.fetch(thumbnail("@180p.webp", ",start=1m,theme=dark,scroll=a,contrast=more,motion=no-preference"))
 
-      expect(findPreview).not.toHaveBeenCalled()
-      expect(record).toHaveBeenCalledWith(instance.page, { format: "webp", width: 1280, height: 720, duration: 5 })
+      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA-thumbnail@180p.webp", "preview-bytes")
     })
 
-    it("isn't looked for by stills", async () => {
-      await browser.fetch({ url: "https://example.com/screenshots/youtu.be/_TcEfYlW4PA.png" })
+    it("passes on YouTube's full still JPEG without a browser", async () => {
+      const response = await browser.fetch(thumbnail(".jpg"))
+
+      expect(await response.text()).toBe("picture-bytes")
+      expect(picture).toHaveBeenCalledWith("_TcEfYlW4PA")
+      expect(findPreview).not.toHaveBeenCalled()
+      expect(puppeteer.launch).not.toHaveBeenCalled()
+      expect(env.SCREENSHOTS.put).toHaveBeenCalledWith("example.com/youtu.be/_TcEfYlW4PA-thumbnail.jpg", "picture-bytes")
+    })
+
+    it("draws stills for a PNG, another size or quality, or a small picture", async () => {
+      expect(await (await browser.fetch(thumbnail(""))).text()).toBe("drawn-bytes")
+      expect(poster).toHaveBeenLastCalledWith(instance.page, "picture-bytes", { format: "png", width: 1280, height: 720, quality: 80 })
+
+      await browser.fetch(thumbnail("@480p.jpg"))
+
+      expect(poster).toHaveBeenLastCalledWith(instance.page, "picture-bytes", { format: "jpg", width: 854, height: 480, quality: 80 })
+
+      await browser.fetch(thumbnail(".jpg", ",quality=50"))
+
+      expect(poster).toHaveBeenLastCalledWith(instance.page, "picture-bytes", { format: "jpg", width: 1280, height: 720, quality: 50 })
+
+      vi.mocked(picture).mockResolvedValue({ image: "small-bytes", full: false })
+      await browser.fetch(thumbnail(".jpg"))
+
+      expect(poster).toHaveBeenLastCalledWith(instance.page, "small-bytes", { format: "jpg", width: 1280, height: 720, quality: 80 })
+      expect(instance.page.goto).not.toHaveBeenCalled()
+    })
+
+    it("returns an uncached 404 without one, rather than recording", async () => {
+      vi.mocked(findPreview).mockResolvedValue(null)
+      vi.mocked(picture).mockResolvedValue(null)
+
+      for (const file of [".webp", ".jpg"]) {
+        const response = await browser.fetch(thumbnail(file))
+
+        expect(response.status).toBe(404)
+        expect(response.headers.get("Cache-Control")).toBe("no-store")
+      }
+
+      expect(puppeteer.launch).not.toHaveBeenCalled()
+      expect(env.SCREENSHOTS.put).not.toHaveBeenCalled()
+    })
+
+    it("records the video otherwise, with the usual defaults", async () => {
+      for (const file of ["youtu.be/_TcEfYlW4PA.webp", "source=video/youtu.be/_TcEfYlW4PA.webp"]) {
+        await browser.fetch(url(file))
+
+        expect(record).toHaveBeenLastCalledWith(instance.page, { format: "webp", width: 1280, height: 720, duration: 5 })
+      }
 
       expect(findPreview).not.toHaveBeenCalled()
+      expect(env.SCREENSHOTS.put.mock.calls.map(([key]) => key)).toEqual(Array(2).fill("example.com/youtu.be/_TcEfYlW4PA.webp"))
     })
   })
 

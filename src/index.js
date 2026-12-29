@@ -2,7 +2,7 @@ import puppeteer from "@cloudflare/puppeteer"
 import { list, regexMerge } from "./support"
 import throttle from "./throttle.browser.js"
 import { convert, prepare, record } from "./video"
-import { allowed, cue, preview, YOUTUBE_HOSTS, youtube } from "./youtube"
+import { allowed, cue, picture, poster, preview, YOUTUBE_HOSTS, youtube } from "./youtube"
 
 const BROWSER_CACHE_TTL = 7 * 24 * 60 * 60
 const BROWSER_IDLE_LIMIT = 10 * 60 * 1000
@@ -35,6 +35,7 @@ const OPTIONS = {
   motion: /^(reduce|no-preference)$/,
   quality: /^([1-9][0-9]?|100)$/,
   scroll: /^([\w-]+(?:;[\w-]+){0,19})$/,
+  source: /^(video|thumbnail)$/,
   speed: /^([1-8])x$/,
   theme: /^(light|dark)$/,
   start: /^((?=\d)(?:\d+h)?(?:\d+m)?(?:\d+s)?)$/,
@@ -68,8 +69,11 @@ const OPTION_FORMATS = {
   "motion=reduce": VIDEO_FORMATS,
   quality: ["jpg", "mp4", "webp"],
   scroll: VIDEO_FORMATS,
+  source: ["gif", "jpg", "mp4", "png", "webp"],
   speed: VIDEO_FORMATS,
 }
+// Options that change a page or where a video is recorded from, so mean nothing to YouTube's own thumbnails
+const PAGE_OPTIONS = ["contrast", "media", "motion", "scroll", "start", "theme"]
 
 // Timing out waiting for a page to settle just means capturing it as it is
 function timedOut(error) {
@@ -144,8 +148,18 @@ function settingsFor(url) {
       return { error: `Invalid ${given}: ${value}` }
     }
 
+    if (name === "source" && !YOUTUBE_HOSTS.includes(splitPath(settings.path).host)) {
+      return { error: `Invalid source: ${value} is only for YouTube videos` }
+    }
+
     if ((OPTION_FORMATS[`${name}=${value}`] ?? OPTION_FORMATS[name])?.includes(settings.format ?? DEFAULT_FORMAT) ?? true) {
       settings[name] = match[1]
+    }
+  }
+
+  if (settings.source === "thumbnail") {
+    for (const name of PAGE_OPTIONS) {
+      delete settings[name]
     }
   }
 
@@ -159,7 +173,7 @@ function splitPath(path) {
   return { host, rest }
 }
 
-// A YouTube video's URL without a start holds its preview, and one with a start a recording from there, stored apart
+// YouTube's own thumbnails are stored apart from recordings of the video
 function cacheKey({
   base,
   contrast,
@@ -174,6 +188,7 @@ function cacheKey({
   query,
   resolution,
   scroll,
+  source,
   speed,
   start,
   theme,
@@ -187,6 +202,7 @@ function cacheKey({
   return [
     hostname,
     path,
+    source === "thumbnail" ? "-thumbnail" : "",
     width && height ? `-${width}x${height}` : "",
     duration ? `-${duration}s` : "",
     fps ? `-${fps}fps` : "",
@@ -304,8 +320,10 @@ export default {
     // No existing screenshot, generate a new one
     const response = await browserFor(env).fetch(request.url)
 
-    // Rate limits pass on their own, so they're left out
-    if (!response.ok && response.status !== 429) {
+    // Rate limits pass on their own, so they're left out, and so is a missing thumbnail, which YouTube may make any time
+    const missing = settings.source === "thumbnail" && response.status === 404
+
+    if (!response.ok && response.status !== 429 && !missing) {
       const headers = new Headers(response.headers)
 
       headers.set("Cache-Control", `public, max-age=${ERROR_TTL}`)
@@ -360,12 +378,20 @@ export class Browser {
       return new Response(null, { status: 404 })
     }
 
-    // Without a start, a YouTube video's animation is YouTube's own preview, when it has one
-    const thumbnail = video?.start === null && VIDEO_FORMATS.includes(format) ? await preview(video.id) : null
+    // YouTube's own thumbnail of a video, the moving one for animated formats
+    const animated = VIDEO_FORMATS.includes(format)
+    const found = settings.source === "thumbnail" ? await (animated ? preview(video.id) : picture(video.id)) : null
+
+    if (settings.source === "thumbnail" && !found) {
+      return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } })
+    }
+
+    const thumbnail = animated ? found : found?.image
 
     const { base, contrast, duration, effect, fps, media, motion, path, quality, resolution, scroll, speed, theme, width, height, scale } = {
       ...settings,
       scroll: settings.scroll?.split(";"),
+      // A moving thumbnail plays for as long as it is
       duration: settings.duration ? parseInt(settings.duration, 10) : thumbnail ? undefined : DEFAULT_DURATION,
       fps: settings.fps && parseInt(settings.fps, 10),
       speed: settings.speed && parseInt(settings.speed, 10),
@@ -387,9 +413,12 @@ export class Browser {
     const shrink = Math.min(zoom, 1)
 
     // YouTube's own file will do when nothing about it is to change, which needs no browser
-    const asIs = format === "webp" && output.width === PREVIEW_WIDTH && output.height === PREVIEW_HEIGHT
+    const sized = (w, h) => output.width === w && output.height === h
+    const asIs = animated
+      ? format === "webp" && sized(PREVIEW_WIDTH, PREVIEW_HEIGHT) && ![duration, effect, fps, quality, speed].some(Boolean)
+      : format === "jpg" && found?.full && sized(DEFAULT_WIDTH, DEFAULT_HEIGHT) && !quality
 
-    if (thumbnail && asIs && ![duration, effect, fps, quality, speed].some(Boolean)) {
+    if (thumbnail && asIs) {
       return await this.save(key, thumbnail, format)
     }
 
@@ -442,7 +471,7 @@ export class Browser {
       }
 
       // Recordings take minutes and work the browser hard enough that several at once crash it, so they take turns.
-      // Converting a preview is quick, so it doesn't wait behind them
+      // Converting a thumbnail is quick, so it doesn't wait behind them
       const render = () => this.limit(() => this.attempt(url, options))
 
       screenshot = await (VIDEO_FORMATS.includes(format) && !thumbnail ? this.queue(render) : render())
@@ -574,7 +603,9 @@ export class Browser {
       const page = await context.newPage()
 
       if (thumbnail) {
-        return await convert(page, thumbnail, { format, ...output, duration, effect, fps, quality, speed })
+        return VIDEO_FORMATS.includes(format)
+          ? await convert(page, thumbnail, { format, ...output, duration, effect, fps, quality, speed })
+          : await poster(page, thumbnail, { format, ...output, quality: quality ?? DEFAULT_QUALITY })
       }
 
       // Only the site itself is sent the Access token, as other hosts like Google Fonts refuse requests carrying it

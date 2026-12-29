@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { allowed, cue, preview, youtube } from "../src/youtube.js"
+import { allowed, cue, picture, poster, preview, youtube } from "../src/youtube.js"
 
 // Workers have these, Node doesn't
 beforeEach(() => {
@@ -191,6 +191,71 @@ describe("preview", () => {
 
     expect(await preview("_TcEfYlW4PA")).toBeNull()
     expect(error).toHaveBeenCalledWith("Failed to find a preview of _TcEfYlW4PA: offline")
+  })
+})
+
+describe("picture", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const text = ({ image, full }) => [new TextDecoder().decode(image), full]
+
+  it("takes the full size thumbnail", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("max-bytes")))
+
+    expect(text(await picture("_TcEfYlW4PA"))).toEqual(["max-bytes", true])
+    expect(fetch).toHaveBeenCalledWith("https://i.ytimg.com/vi/_TcEfYlW4PA/maxresdefault.jpg", expect.anything())
+  })
+
+  it("falls back to the smaller one without it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 404 }))
+        .mockResolvedValue(new Response("hq-bytes")),
+    )
+
+    expect(text(await picture("_TcEfYlW4PA"))).toEqual(["hq-bytes", false])
+    expect(fetch).toHaveBeenLastCalledWith("https://i.ytimg.com/vi/_TcEfYlW4PA/hqdefault.jpg", expect.anything())
+  })
+
+  it("has none when it can't be fetched, rather than settling for the smaller one", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 500 })))
+
+    expect(await picture("_TcEfYlW4PA")).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("has none when YouTube can't be reached", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")))
+
+    expect(await picture("_TcEfYlW4PA")).toBeNull()
+    expect(error).toHaveBeenCalledWith("Failed to find the thumbnail of _TcEfYlW4PA: offline")
+  })
+})
+
+describe("poster", () => {
+  const createPage = () => ({ setViewport: vi.fn(), setContent: vi.fn(), screenshot: vi.fn().mockResolvedValue("drawn") })
+
+  it("draws the picture cropped to 16:9 at the size asked for", async () => {
+    const page = createPage()
+
+    expect(await poster(page, new TextEncoder().encode("jpeg"), { format: "jpg", width: 854, height: 480, quality: 60 })).toBe("drawn")
+    expect(page.setViewport).toHaveBeenCalledWith({ width: 854, height: 480 })
+    expect(page.setContent).toHaveBeenCalledWith(expect.stringContaining("aspect-ratio: 16 / 9; object-fit: cover"))
+    expect(page.setContent).toHaveBeenCalledWith(expect.stringContaining(`data:image/jpeg;base64,${btoa("jpeg")}`))
+    expect(page.screenshot).toHaveBeenCalledWith({ type: "jpeg", quality: 60 })
+  })
+
+  it("takes a PNG without a quality", async () => {
+    const page = createPage()
+
+    await poster(page, new Uint8Array(), { format: "png", width: 1280, height: 720, quality: 80 })
+
+    expect(page.screenshot).toHaveBeenCalledWith({})
   })
 })
 

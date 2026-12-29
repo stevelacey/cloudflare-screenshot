@@ -110,11 +110,40 @@ export async function preview(id) {
 
     return response?.ok ? new Uint8Array(await response.arrayBuffer()) : null
   } catch (e) {
-    // Recording the video will do instead
     console.error(`Failed to find a preview of ${id}: ${e.message}`)
 
     return null
   }
+}
+
+// The still thumbnail YouTube shows for a video, or null when it can't be had. Only some videos have the full 1280x720
+// one, and the rest a 480x360 one with black bars above and below
+export async function picture(id) {
+  try {
+    let response = await fetch(`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`, { headers: HEADERS })
+    const full = response.status !== 404
+
+    if (!full) {
+      response = await fetch(`https://i.ytimg.com/vi/${id}/hqdefault.jpg`, { headers: HEADERS })
+    }
+
+    return response.ok ? { image: new Uint8Array(await response.arrayBuffer()), full } : null
+  } catch (e) {
+    console.error(`Failed to find the thumbnail of ${id}: ${e.message}`)
+
+    return null
+  }
+}
+
+// Draws a still thumbnail at another size or as a PNG. It's cropped to 16:9, which takes off any bars, then fitted in
+export async function poster(page, image, { format, width, height, quality }) {
+  await page.setViewport({ width, height })
+  await page.setContent(
+    '<body style="margin: 0; height: 100vh; display: grid; place-items: center; background: #000">' +
+      `<img style="width: min(100vw, 100vh * 16 / 9); aspect-ratio: 16 / 9; object-fit: cover" src="data:image/jpeg;base64,${Buffer.from(image).toString("base64")}">`,
+  )
+
+  return await page.screenshot(format === "jpg" ? { type: "jpeg", quality } : {})
 }
 
 // Wait out any ad, then hold the video paused on the start frame, filling the page with everything else hidden. Without
